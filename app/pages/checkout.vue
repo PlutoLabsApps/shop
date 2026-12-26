@@ -1,20 +1,26 @@
 <script setup>
+import { mergePrefillFields } from '~/utils/googlePrefill'
+
 useHead({ title: 'Shipping details — Sololit' })
 
 const { order, captureOrder } = useShop()
 const {
   session,
+  googleLoading,
   isSignedIn,
   displayName,
+  prefillStatus,
   restoreSession,
+  loginWithGoogle,
   logoutGoogle,
+  refreshShippingDetails,
   profileToShippingFields,
 } = useGoogleAuth()
 
 const formRef = ref(null)
 const formStatus = ref('')
 const submitted = ref(false)
-const appliedEmail = ref('')
+const previousPrefill = ref({})
 
 const form = reactive({
   email: '',
@@ -28,24 +34,33 @@ const form = reactive({
   country: '',
 })
 
-function applyGooglePrefill(force = false) {
-  const email = session.value?.profile?.email
-  if (!email) return
-  if (!force && appliedEmail.value === email) return
-  Object.assign(form, profileToShippingFields())
-  appliedEmail.value = email
+function applyGooglePrefill() {
+  const next = profileToShippingFields()
+  if (!Object.keys(next).length) return
+  Object.assign(form, mergePrefillFields(form, previousPrefill.value, next))
+  previousPrefill.value = { ...previousPrefill.value, ...next }
 }
+
+const needsGoogleSync = computed(() => Boolean(
+  isSignedIn.value && (!form.phone || !form.addressLine1 || !form.city || !form.postalCode || !form.country),
+))
 
 onMounted(() => {
   restoreSession()
   if (!order.value) captureOrder()
-  applyGooglePrefill(true)
+  applyGooglePrefill()
+  void refreshShippingDetails().then(applyGooglePrefill)
   document.getElementById('checkout-title')?.focus({ preventScroll: true })
 })
 
-watch(() => session.value?.profile?.email, () => {
+watch(session, () => {
   applyGooglePrefill()
-})
+}, { deep: true })
+
+async function updateFromGoogle() {
+  await loginWithGoogle()
+  applyGooglePrefill()
+}
 
 const summaryLines = computed(() => {
   const lines = []
@@ -201,9 +216,15 @@ function signOut() {
 
             <button class="buy-button submit-button" type="submit">Review order</button>
             <p class="form-status" id="form-status" role="status" aria-live="polite">{{ formStatus }}</p>
+            <p v-if="prefillStatus" class="form-status" role="status">{{ prefillStatus }}</p>
+            <div v-if="needsGoogleSync">
+              <button class="text-button" type="button" :disabled="googleLoading" @click="updateFromGoogle">
+                {{ googleLoading ? 'Getting details from Google…' : 'Get details from Google' }}
+              </button>
+            </div>
             <p class="form-note">
               {{ isSignedIn
-                ? 'Your Google name, email, and any phone number or address saved in your Google account were used to prefill this form. Please review and complete any missing fields — your details stay in this browser.'
+                ? 'Fields shared by Google are prefilled below. Please review and complete any missing fields — your details stay in this browser.'
                 : 'Your details are kept in this browser and are not uploaded to a third-party server.' }}
               <NuxtLink to="/privacy-policy" class="inline-link">Privacy policy</NuxtLink>
             </p>
