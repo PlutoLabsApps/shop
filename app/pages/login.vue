@@ -111,6 +111,7 @@ async function signOut() {
             </button>
             <p class="auth-note">
               Secure sign-in with your Google account via Google's official popup. With your permission, we read your name, email, phone number, and saved addresses to prefill checkout — you can review and edit every field before submitting.
+              <NuxtLink to="/privacy-policy" class="inline-link">Privacy policy</NuxtLink>
             </p>
           </template>
         </div>

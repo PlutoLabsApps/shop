@@ -205,6 +205,7 @@ function signOut() {
               {{ isSignedIn
                 ? 'Your Google name, email, and any phone number or address saved in your Google account were used to prefill this form. Please review and complete any missing fields — your details stay in this browser.'
                 : 'Your details are kept in this browser and are not uploaded to a third-party server.' }}
+              <NuxtLink to="/privacy-policy" class="inline-link">Privacy policy</NuxtLink>
             </p>
           </form>
 
