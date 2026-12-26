@@ -18,11 +18,6 @@ export default defineNuxtConfig({
     },
   },
   css: ['~/assets/css/main.css'],
-  router: {
-    options: {
-      hashMode: true,
-    },
-  },
   runtimeConfig: {
     public: {
       googleClientId: process.env.NUXT_PUBLIC_GOOGLE_CLIENT_ID
@@ -32,7 +27,7 @@ export default defineNuxtConfig({
   nitro: {
     prerender: {
       crawlLinks: false,
-      routes: ['/'],
+      routes: ['/', '/checkout', '/login'],
     },
   },
 })
