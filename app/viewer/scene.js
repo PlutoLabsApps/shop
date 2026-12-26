@@ -1136,7 +1136,8 @@ function bootViewer(rendererInstance) {
     });
 
     const bounds = new THREE.Box3().setFromObject(product);
-    product.position.y = bounds.min.y < groundY ? groundY - bounds.min.y + 0.012 : 0;
+    const standaloneGroundY = -PRODUCT.height / 2 - 0.02;
+    product.position.y = bounds.min.y < standaloneGroundY ? standaloneGroundY - bounds.min.y + 0.012 : 0;
     applyMaterialSettings(false);
     syncMaterialControls();
   }
