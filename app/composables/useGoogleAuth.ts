@@ -8,16 +8,43 @@ export interface GoogleProfile {
   picture?: string
 }
 
+export interface GoogleAddress {
+  formattedValue?: string
+  type?: string
+  streetAddress?: string
+  extendedAddress?: string
+  city?: string
+  region?: string
+  postalCode?: string
+  country?: string
+  countryCode?: string
+}
+
+export interface GooglePhoneNumber {
+  value?: string
+  canonicalForm?: string
+  type?: string
+}
+
 export interface GoogleSession {
   accessToken: string
   expiresAt: number
   profile: GoogleProfile
+  addresses?: GoogleAddress[]
+  phoneNumbers?: GooglePhoneNumber[]
 }
 
 const STORAGE_KEY = 'plutolabs.google.session'
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client'
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
-const SCOPES = 'openid email profile'
+const PEOPLE_ME_URL = 'https://people.googleapis.com/v1/people/me?personFields=addresses,phoneNumbers'
+const SCOPES = [
+  'openid',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
+  'https://www.googleapis.com/auth/user.addresses.read',
+  'https://www.googleapis.com/auth/user.phonenumbers.read',
+].join(' ')
 
 let gisScriptPromise: Promise<void> | null = null
 
@@ -144,11 +171,32 @@ export function useGoogleAuth() {
               if (!infoResponse.ok) throw new Error('userinfo_failed')
               const profile = (await infoResponse.json()) as GoogleProfile
               if (!profile.email) throw new Error('profile_missing_email')
+
+              let addresses: GoogleAddress[] | undefined
+              let phoneNumbers: GooglePhoneNumber[] | undefined
+              try {
+                const peopleResponse = await fetch(PEOPLE_ME_URL, {
+                  headers: { Authorization: `Bearer ${response.access_token}` },
+                })
+                if (peopleResponse.ok) {
+                  const people = await peopleResponse.json() as {
+                    addresses?: GoogleAddress[]
+                    phoneNumbers?: GooglePhoneNumber[]
+                  }
+                  addresses = people.addresses
+                  phoneNumbers = people.phoneNumbers
+                }
+              } catch {
+                // phone/address prefill is optional; profile sign-in still succeeds
+              }
+
               const expiresInSeconds = Number(response.expires_in || 3600)
               finish(() => resolve({
                 accessToken: response.access_token,
                 expiresAt: Date.now() + Math.max(60, expiresInSeconds - 60) * 1000,
                 profile,
+                addresses,
+                phoneNumbers,
               }))
             } catch {
               finish(() => reject(new Error('We signed in to Google, but could not read your basic profile. Please try again.')))
@@ -204,14 +252,35 @@ export function useGoogleAuth() {
   })
 
   function profileToShippingFields() {
-    const profile = session.value?.profile
+    const current = session.value
+    const profile = current?.profile
     if (!profile) return {}
     const nameParts = (profile.name || '').trim().split(/\s+/).filter(Boolean)
-    return {
+    const fields: Record<string, string> = {
       email: profile.email || '',
       firstName: profile.given_name || nameParts[0] || '',
       lastName: profile.family_name || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : ''),
     }
+
+    const addresses = current.addresses || []
+    const address = addresses.find(a => a.type === 'home' && (a.streetAddress || a.formattedValue))
+      || addresses.find(a => a.streetAddress || a.formattedValue)
+    if (address) {
+      const formattedLines = (address.formattedValue || '').split('\n').map(line => line.trim()).filter(Boolean)
+      const street = address.streetAddress || formattedLines[0] || ''
+      fields.addressLine1 = street
+      if (address.extendedAddress) fields.addressLine2 = address.extendedAddress
+      if (address.city) fields.city = address.city
+      if (address.postalCode) fields.postalCode = address.postalCode
+      if (address.country || address.countryCode) fields.country = address.country || address.countryCode || ''
+    }
+
+    const phones = current.phoneNumbers || []
+    const phone = phones.find(p => p.type === 'mobile' && (p.value || p.canonicalForm))
+      || phones.find(p => p.value || p.canonicalForm)
+    if (phone) fields.phone = phone.value || phone.canonicalForm || ''
+
+    return fields
   }
 
   return {

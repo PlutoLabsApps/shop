@@ -150,7 +150,7 @@ function signOut() {
               <div class="field-grid">
                 <div class="field field-full">
                   <label for="shipping-email">Email address</label>
-                  <input id="shipping-email" v-model="form.email" name="email" type="email" autocomplete="email" inputmode="email" required>
+                  <input id="shipping-email" v-model="form.email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
                 </div>
                 <div class="field field-full">
                   <label for="shipping-phone">Phone number</label>
@@ -203,7 +203,7 @@ function signOut() {
             <p class="form-status" id="form-status" role="status" aria-live="polite">{{ formStatus }}</p>
             <p class="form-note">
               {{ isSignedIn
-                ? 'Your Google name and email were used to prefill this form. Your details stay in this browser.'
+                ? 'Your Google name, email, and any phone number or address saved in your Google account were used to prefill this form. Please review and complete any missing fields — your details stay in this browser.'
                 : 'Your details are kept in this browser and are not uploaded to a third-party server.' }}
             </p>
           </form>

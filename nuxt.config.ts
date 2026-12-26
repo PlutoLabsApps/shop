@@ -8,7 +8,7 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'en' },
       title: 'Sololit Panel — Interactive 3D',
       meta: [
-        { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'theme-color', content: '#ffffff' },
         { name: 'description', content: 'An interactive 3D MacBook and Alcantara product viewer.' },
       ],

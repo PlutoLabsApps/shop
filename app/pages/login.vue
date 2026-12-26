@@ -58,7 +58,7 @@ async function signOut() {
             You're signed in with Google. Continue to checkout with your account details, or switch accounts.
           </p>
           <p class="flow-copy" v-else>
-            Sign in with your Google account to prefill your account details, or continue without signing in and enter your shipping information manually.
+            Sign in with your Google account to prefill your name, email, and any phone number or address saved in your Google account, or continue without signing in and enter your shipping information manually.
           </p>
 
           <OrderSummary />
@@ -110,7 +110,7 @@ async function signOut() {
               Continue without signing in
             </button>
             <p class="auth-note">
-              Secure sign-in with your Google account via Google's official popup. We use your name and email to prefill checkout — you can review and edit every field before submitting.
+              Secure sign-in with your Google account via Google's official popup. With your permission, we read your name, email, phone number, and saved addresses to prefill checkout — you can review and edit every field before submitting.
             </p>
           </template>
         </div>

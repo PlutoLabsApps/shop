@@ -397,7 +397,7 @@ function bootViewer(rendererInstance) {
     const height = view.height + spread * 0.9;
     const verticalDistance = height / (2 * Math.tan(verticalFov / 2));
     const horizontalDistance = width / (2 * Math.tan(horizontalFov / 2));
-    const responsiveMargin = stage.clientWidth < 560 ? (view.mobileMargin ?? 1.03) : view.margin;
+    const responsiveMargin = stage.clientWidth < 560 ? (view.mobileMargin ?? 1.35) : view.margin;
     const distance = Math.max(verticalDistance, horizontalDistance) * responsiveMargin;
     return appliedToMacBook && view === VIEWS.home ? distance * 1.3 : distance;
   }
@@ -2485,13 +2485,34 @@ function bootViewer(rendererInstance) {
     if (event.key.toLowerCase() === 's') setStage(separated ? 'assembled' : 'separated').catch(() => {});
   });
 
+  let lastStageWidth = stage.clientWidth;
+  let lastStageHeight = stage.clientHeight;
+
   addEventListener('resize', () => {
-    camera.aspect = stage.clientWidth / stage.clientHeight;
+    lastStageWidth = stage.clientWidth;
+    lastStageHeight = stage.clientHeight;
+    if (!lastStageWidth || !lastStageHeight) return;
+    camera.aspect = lastStageWidth / lastStageHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(stage.clientWidth, stage.clientHeight);
+    renderer.setSize(lastStageWidth, lastStageHeight);
     if (currentView) goToView(currentView, true);
     else render();
   });
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const stageResizeObserver = new ResizeObserver(() => {
+      const width = stage.clientWidth;
+      const height = stage.clientHeight;
+      if (!width || !height || (width === lastStageWidth && height === lastStageHeight)) return;
+      lastStageWidth = width;
+      lastStageHeight = height;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height);
+      render();
+    });
+    stageResizeObserver.observe(stage);
+  }
 
   renderer.domElement.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();

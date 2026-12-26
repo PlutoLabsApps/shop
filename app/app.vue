@@ -1,9 +1,11 @@
 <script setup>
 const route = useRoute()
 const isViewer = computed(() => route.path === '/')
+const hasVisitedViewer = ref(isViewer.value)
 const { restoreSession } = useGoogleAuth()
 
 watch(isViewer, (viewing) => {
+  if (viewing) hasVisitedViewer.value = true
   document.body.classList.toggle('shop-open', !viewing)
   window.__viewer?.setSuspended?.(!viewing)
   if (viewing) {
@@ -18,7 +20,7 @@ onMounted(() => {
 
 <template>
   <div>
-    <ViewerConfigurator v-show="isViewer" />
+    <ViewerConfigurator v-if="isViewer || hasVisitedViewer" v-show="isViewer" />
     <NuxtPage />
   </div>
 </template>
