@@ -1,0 +1,20 @@
+{
+  "name": "plutolabs-shop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxi dev",
+    "build": "nuxi build",
+    "generate": "nuxi generate",
+    "preview": "nuxi preview"
+  },
+  "dependencies": {
+    "nuxt": "^4.2.2",
+    "three": "^0.180.0",
+    "vue": "^3.5.25",
+    "vue-router": "^4.6.3"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0"
+  }
+}

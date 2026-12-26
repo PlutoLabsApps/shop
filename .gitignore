@@ -1,0 +1,15 @@
+*.zip
+client_secret*.json
+node_modules/
+.nuxt/
+.output/
+.data/
+dist/
+.env
+.env.*
+!.env.example
+!.env.sample
+*.log
+.DS_Store
+
+/dist
