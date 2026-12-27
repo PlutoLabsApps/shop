@@ -65,7 +65,7 @@ export const privacyCs = {
         'plutolabs.cart.v1 v localStorage uchovává verzi košíku, identifikátory variant a množství, aby košík přežil obnovení stránky. Zůstává v prohlížeči, dokud košík nevyprázdníte nebo úložiště nevymažete.',
         'plutolabs.locale.v1 v localStorage uchovává volbu češtiny nebo angličtiny a zůstává do vymazání úložiště.',
         'Formulář pokladny může být během vyplňování uložen v sessionStorage bez přístupových tokenů, aby přežil obnovení stránku nebo změnu jazyka. Po úspěšném vytvoření objednávky se smaže; sessionStorage se obvykle vymaže také po skončení relace karty prohlížeče.',
-        'plutolabs.google.session v sessionStorage obsahuje pouze po vaší akci dočasný přístupový token Google, jeho expiraci, profil a vrácené adresy a telefony. Smaže se při odhlášení, po expiraci nebo skončení relace karty.',
+        'plutolabs.google.session v sessionStorage obsahuje pouze po vaší akci dočasný přístupový token Google, jeho expiraci, profil a vrácené adresy a telefony. Uložená relace se smaže při odhlášení, skončení relace karty nebo když pozdější čtení uložené relace zjisti její expiraci. V již otevřené kartě proto mohou údaje po expiraci zůstat v paměti do některé z těchto událostí. Expirovaný token nelze použít pro nová volání API.',
       ],
     },
     {

@@ -20,7 +20,7 @@ export const termsEn = {
         'We offer protective Alcantara stickers for the currently listed MacBook Air 13 M2 in standard available colours. Photographs and the 3D preview illustrate the product; the actual shade may vary slightly with the material and your display. We show the features, compatibility, colour, quantity, and price of the selected variant before ordering.',
         'To order, add products to the cart and complete checkout by entering contact, billing, and delivery details, selecting delivery, reviewing the price, and accepting these terms and the privacy policy. You can review and correct all entries before submission. Contact support after submission if you need a correction.',
         'The contract can be concluded in Czech or English according to the language used for the order. Your submitted order is an offer to enter into a purchase contract. The purchase contract is formed when we send acceptance of the order to your stated email address. An automated technical message about a failed submission or an error is not acceptance.',
-        'We keep a record of the order and its contents. We store the text versions of these terms and the privacy policy and the time of your acceptance with the order. Use the secure link sent by email to access available order status information.',
+        'We keep a record of the order and its contents. Its legal snapshot contains only the applicable terms and privacy policy version identifiers and your acceptance timestamp. Use the secure link sent by email to access available order status information.',
       ],
     },
     {

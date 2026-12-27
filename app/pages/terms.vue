@@ -25,6 +25,17 @@ const withdrawal = reactive({
   address: '',
   email: '',
 })
+function pragueCalendarDate(): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Prague',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: 'year' | 'month' | 'day') => parts.find((candidate) => candidate.type === type)?.value
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 const withdrawalHref = computed(() => {
   const cs = locale.value === 'cs'
   const lines = cs ? [
@@ -36,7 +47,7 @@ const withdrawalHref = computed(() => {
     `Jméno spotřebitele: ${withdrawal.name}`,
     `Adresa spotřebitele: ${withdrawal.address}`,
     `E-mail spotřebitele: ${withdrawal.email}`,
-    `Datum: ${new Date().toISOString().slice(0, 10)}`,
+    `Datum: ${pragueCalendarDate()}`,
   ] : [
     `Recipient: ${seller.legalName}, ${seller.address}, ${seller.email}`,
     'I hereby give notice that I withdraw from the purchase contract.',
@@ -46,7 +57,7 @@ const withdrawalHref = computed(() => {
     `Consumer name: ${withdrawal.name}`,
     `Consumer address: ${withdrawal.address}`,
     `Consumer email: ${withdrawal.email}`,
-    `Date: ${new Date().toISOString().slice(0, 10)}`,
+    `Date: ${pragueCalendarDate()}`,
   ]
   const subject = cs ? `Odstoupení od smlouvy ${withdrawal.orderNumber}` : `Withdrawal from contract ${withdrawal.orderNumber}`
   return `mailto:${seller.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`

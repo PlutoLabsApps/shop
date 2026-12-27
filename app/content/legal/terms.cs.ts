@@ -20,7 +20,7 @@ export const termsCs = {
         'Nabízíme ochranné samolepky z materiálu Alcantara pro aktuálně uvedený model MacBook Air 13 M2 ve standardně nabízených barvách. Fotografie a 3D náhled slouží k prezentaci; skutečný odstín se může mírně lišit podle materiálu a zobrazení zařízení. Vlastnosti, kompatibilitu, barvu, množství a cenu konkrétní varianty zobrazíme před objednáním.',
         'Objednávku vytvoříte v košíku a pokladně výběrem zboží, vyplněním kontaktních, fakturačních a doručovacích údajů, volbou dopravy, kontrolou ceny a potvrzením souhlasu s těmito podmínkami a zásadami ochrany osobních údajů. Před odesláním můžete všechny údaje zkontrolovat a opravit. Po odeslání kontaktujte podporu, pokud potřebujete údaj opravit.',
         'Smlouvu lze uzavřít v češtině nebo angličtině podle jazyka použitého při objednávce. Odeslaná objednávka je návrhem na uzavření kupní smlouvy. Kupní smlouva je uzavřena, když vám zašleme potvrzení přijetí objednávky na uvedený e-mail. Automatické technické potvrzení neúspěšného odeslání nebo chybová zpráva takovým přijetím není.',
-        'Objednávku a její obsah evidujeme. Znění podmínek a zásad ochrany osobních údajů, jejich verze a čas vašeho souhlasu uložíme k objednávce. Pro dostupné informace o stavu objednávky použijte zabezpečený odkaz zasláný e-mailem.',
+        'Objednávku a její obsah evidujeme. Jako právní snímek k ní ukládáme pouze identifikátory platných verzí obchodních podmínek a zásad ochrany osobních údajů a čas vašeho souhlasu. Pro dostupné informace o stavu objednávky použijte zabezpečený odkaz zasláný e-mailem.',
       ],
     },
     {

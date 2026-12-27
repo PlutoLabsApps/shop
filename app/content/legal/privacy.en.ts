@@ -65,7 +65,7 @@ export const privacyEn = {
         'plutolabs.cart.v1 in localStorage stores the cart version, variant IDs, and quantities so the cart survives reloads. It stays in the browser until you empty the cart or clear storage.',
         'plutolabs.locale.v1 in localStorage stores the Czech or English language choice until storage is cleared.',
         'Checkout form state may be kept in sessionStorage without access tokens while you complete it so it survives reloads or a language switch. It is deleted after successful order creation; sessionStorage is also normally cleared when the browser tab session ends.',
-        'plutolabs.google.session in sessionStorage contains, only after your action, the temporary Google access token, expiry, profile, and returned addresses and telephone numbers. It is deleted on sign-out, expiry, or the end of the tab session.',
+        'plutolabs.google.session in sessionStorage contains, only after your action, the temporary Google access token, expiry, profile, and returned addresses and telephone numbers. The stored session is deleted on sign-out, when the tab session ends, or when a later stored-session read finds it expired. Data already restored in an open tab can therefore remain in memory after expiry until one of those events. An expired token cannot be used for new API calls.',
       ],
     },
     {
