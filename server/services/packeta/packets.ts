@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, inArray, isNotNull } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, like } from 'drizzle-orm'
 import { z } from 'zod'
 import { cancelOrderRequestSchema } from '../../../shared/schemas/api.ts'
 import type { EmailType, ShipmentStatus } from '../../../shared/types/api.ts'
 import { getDatabase, transaction, type DbExecutor } from '../../database/client.ts'
-import { orders, shipmentEvents, shipments } from '../../database/schema.ts'
+import { jobs, orders, shipmentEvents, shipments } from '../../database/schema.ts'
 import { enqueueJob, queueEmail } from '../jobs.ts'
 import { appendOrderEvent, transitionOrder, type AdminActor } from '../orders.ts'
 import { createPacketaGateway, PacketaApiError, type PacketaGateway, type TrackingEvent, type TrackingResult } from './client.ts'
@@ -191,52 +191,139 @@ export async function pollActivePackets(gateway: PacketaGateway = createPacketaG
   }
 }
 
+function cancellationConflict(): never {
+  throw new PacketaApiError('order_cancellation_conflict')
+}
+
+function cancelWithoutPacket(
+  executor: DbExecutor,
+  input: { order: typeof orders.$inferSelect, reason: string, actor: AdminActor },
+): number {
+  const { order } = input
+  const shipment = executor.select().from(shipments).where(eq(shipments.orderId, order.id)).get()
+  const activeJobs = executor.select().from(jobs).where(and(
+    eq(jobs.type, 'create_packet'),
+    like(jobs.dedupeKey, `create_packet:${order.id}:%`),
+    inArray(jobs.status, ['queued', 'running']),
+  )).all()
+  const uncertain = shipment?.safeError === 'reconciliation_required' || activeJobs.some((job) => job.dispatchState !== 'not_dispatched')
+  const now = Date.now()
+  appendOrderEvent(executor, {
+    orderId: order.id,
+    actor: input.actor,
+    eventType: 'order_cancellation_requested',
+    data: { reason: input.reason, ...(shipment ? { shipmentId: shipment.id } : {}) },
+  })
+  for (const job of activeJobs) {
+    const safeError = job.dispatchState === 'not_dispatched' ? 'order_cancelled' : 'reconciliation_required'
+    const updated = executor.update(jobs).set({
+      status: 'failed',
+      resultCode: safeError,
+      lockedAt: null,
+      lockedBy: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      lastSafeError: safeError,
+      updatedAt: now,
+    }).where(and(
+      eq(jobs.id, job.id),
+      eq(jobs.status, job.status),
+      eq(jobs.dispatchState, job.dispatchState!),
+    )).run()
+    if (updated.changes !== 1) cancellationConflict()
+    if (job.dispatchState !== 'not_dispatched' && shipment) {
+      appendOrderEvent(executor, {
+        orderId: order.id,
+        actor: { actorType: 'system', actorId: null },
+        eventType: 'packeta_reconciliation_required',
+        data: { jobId: job.id, shipmentId: shipment.id, creationAttempt: shipment.creationAttempt },
+      })
+    }
+  }
+  if (uncertain) {
+    if (shipment) {
+      const updated = executor.update(shipments).set({
+        status: 'error',
+        safeError: 'reconciliation_required',
+        version: shipment.version + 1,
+        updatedAt: now,
+      }).where(and(eq(shipments.id, shipment.id), eq(shipments.version, shipment.version), isNull(shipments.packetaPacketId))).run()
+      if (updated.changes !== 1) cancellationConflict()
+    }
+    return order.version
+  }
+  if (shipment && shipment.status !== 'cancelled') {
+    const updated = executor.update(shipments).set({
+      status: 'cancelled',
+      safeError: null,
+      version: shipment.version + 1,
+      updatedAt: now,
+    }).where(and(eq(shipments.id, shipment.id), eq(shipments.version, shipment.version))).run()
+    if (updated.changes !== 1) cancellationConflict()
+    appendOrderEvent(executor, {
+      orderId: order.id,
+      actor: input.actor,
+      eventType: 'shipment_cancelled',
+      data: { shipmentId: shipment.id, status: 'cancelled' },
+    })
+  }
+  return transitionOrder(executor, {
+    orderId: order.id,
+    expectedVersion: order.version,
+    nextStatus: 'cancelled',
+    actor: input.actor,
+    eventType: 'order_cancelled',
+    data: { reason: input.reason, ...(shipment ? { shipmentId: shipment.id, status: 'cancelled' as const } : {}) },
+  })
+}
+
 export async function cancelOrder(
   input: { orderId: string, version: number, reason: string, actor: AdminActor },
   gateway: PacketaGateway = createPacketaGateway(),
 ): Promise<number> {
   const request = cancelOrderRequestSchema.parse({ version: input.version, reason: input.reason })
-  const initial = getDatabase().select().from(orders).where(eq(orders.id, input.orderId)).get()
-  if (!initial || !['paid', 'processing'].includes(initial.status)) throw new PacketaApiError('order_cancellation_conflict')
-  const shipment = getDatabase().select().from(shipments).where(eq(shipments.orderId, input.orderId)).get()
-  transaction((tx) => {
+  const preparation = transaction((tx): { kind: 'local', version: number } | { kind: 'upstream', packetId: string } => {
     const order = tx.select().from(orders).where(eq(orders.id, input.orderId)).get()
-    if (!order || order.version !== request.version) throw new PacketaApiError('order_cancellation_conflict')
+    if (!order || order.version !== request.version || !['paid', 'processing'].includes(order.status)) cancellationConflict()
+    const shipment = tx.select().from(shipments).where(eq(shipments.orderId, order.id)).get()
+    if (!shipment?.packetaPacketId) return { kind: 'local', version: cancelWithoutPacket(tx, { order, reason: request.reason, actor: input.actor }) }
+    if (shipment.status !== 'created') cancellationConflict()
     appendOrderEvent(tx, {
       orderId: order.id,
       actor: input.actor,
       eventType: 'order_cancellation_requested',
-      data: { reason: request.reason, ...(shipment ? { shipmentId: shipment.id } : {}) },
+      data: { reason: request.reason, shipmentId: shipment.id },
     })
+    return { kind: 'upstream', packetId: shipment.packetaPacketId }
   })
-  if (shipment?.packetaPacketId) {
-    if (shipment.status !== 'created') throw new PacketaApiError('order_cancellation_conflict')
-    await gateway.packetCancel(shipment.packetaPacketId)
-  }
+  if (preparation.kind === 'local') return preparation.version
+  await gateway.packetCancel(preparation.packetId)
   return transaction((tx) => {
     const order = tx.select().from(orders).where(eq(orders.id, input.orderId)).get()
-    if (!order || order.version !== request.version || !['paid', 'processing'].includes(order.status)) {
-      throw new PacketaApiError('order_cancellation_conflict')
-    }
-    if (shipment?.packetaPacketId) {
-      const current = tx.select().from(shipments).where(eq(shipments.id, shipment.id)).get()
-      if (!current || current.status !== 'created') throw new PacketaApiError('order_cancellation_conflict')
-      tx.update(shipments).set({ status: 'cancelled', safeError: null, version: current.version + 1, updatedAt: Date.now() })
-        .where(and(eq(shipments.id, current.id), eq(shipments.version, current.version))).run()
-      appendOrderEvent(tx, {
-        orderId: order.id,
-        actor: input.actor,
-        eventType: 'shipment_cancelled',
-        data: { shipmentId: current.id, status: 'cancelled' },
-      })
-    }
+    if (!order || order.version !== request.version || !['paid', 'processing'].includes(order.status)) cancellationConflict()
+    const shipment = tx.select().from(shipments).where(eq(shipments.orderId, order.id)).get()
+    if (!shipment || shipment.packetaPacketId !== preparation.packetId || shipment.status !== 'created') cancellationConflict()
+    const now = Date.now()
+    const updated = tx.update(shipments).set({
+      status: 'cancelled',
+      safeError: null,
+      version: shipment.version + 1,
+      updatedAt: now,
+    }).where(and(eq(shipments.id, shipment.id), eq(shipments.version, shipment.version))).run()
+    if (updated.changes !== 1) cancellationConflict()
+    appendOrderEvent(tx, {
+      orderId: order.id,
+      actor: input.actor,
+      eventType: 'shipment_cancelled',
+      data: { shipmentId: shipment.id, status: 'cancelled' },
+    })
     return transitionOrder(tx, {
       orderId: order.id,
       expectedVersion: order.version,
       nextStatus: 'cancelled',
       actor: input.actor,
       eventType: 'order_cancelled',
-      data: { reason: request.reason, ...(shipment ? { shipmentId: shipment.id, status: 'cancelled' as const } : {}) },
+      data: { reason: request.reason, shipmentId: shipment.id, status: 'cancelled' },
     })
   })
 }

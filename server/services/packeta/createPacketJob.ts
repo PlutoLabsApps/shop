@@ -142,20 +142,22 @@ function assertLease(row: JobRow, workerId: string, leaseToken: string, now: num
   }
 }
 
-function creationContext(executor: DbExecutor, jobId: string): { job: JobRow, payload: CreationPayload, shipment: ShipmentRow } {
+function creationContext(executor: DbExecutor, jobId: string): { job: JobRow, payload: CreationPayload, shipment: ShipmentRow, order: typeof orders.$inferSelect } {
   const job = executor.select().from(jobs).where(eq(jobs.id, jobId)).get()
   if (!job) throw new PacketCreationConflictError('job_lease_lost')
   const jobPayload = payload(job)
   const shipment = executor.select().from(shipments).where(eq(shipments.orderId, jobPayload.orderId)).get()
   if (!shipment || shipment.creationAttempt !== jobPayload.creationAttempt) throw new PacketCreationConflictError('stale_creation_attempt')
-  return { job, payload: jobPayload, shipment }
+  const order = executor.select().from(orders).where(eq(orders.id, jobPayload.orderId)).get()
+  if (!order) throw new PacketCreationConflictError('order_not_eligible')
+  return { job, payload: jobPayload, shipment, order }
 }
 
 function markDispatch(executor: DbExecutor, jobId: string, workerId: string, leaseToken: string): void {
   const now = Date.now()
-  const { job, payload: jobPayload, shipment } = creationContext(executor, jobId)
+  const { job, payload: jobPayload, shipment, order } = creationContext(executor, jobId)
   assertLease(job, workerId, leaseToken, now)
-  if (job.dispatchState !== 'not_dispatched' || job.dispatchMarkedAt !== null || shipment.packetaPacketId || shipment.status !== 'pending') {
+  if (order.status !== 'processing' || job.dispatchState !== 'not_dispatched' || job.dispatchMarkedAt !== null || shipment.packetaPacketId || shipment.status !== 'pending') {
     throw new PacketCreationConflictError('invalid_dispatch_state')
   }
   changed(executor.update(jobs).set({
@@ -223,9 +225,9 @@ function bestEffortMarkReconciliationRequired(jobId: string, workerId: string, l
 function commitPacket(executor: DbExecutor, jobId: string, workerId: string, leaseToken: string, packet: PacketResult): void {
   const validated = packetResultSchema.parse(packet)
   const now = Date.now()
-  const { job, payload: jobPayload, shipment } = creationContext(executor, jobId)
+  const { job, payload: jobPayload, shipment, order } = creationContext(executor, jobId)
   assertLease(job, workerId, leaseToken, now)
-  if (job.dispatchState !== 'possibly_dispatched' || shipment.packetaPacketId) throw new PacketCreationConflictError('job_lease_lost')
+  if (order.status !== 'processing' || job.dispatchState !== 'possibly_dispatched' || shipment.packetaPacketId) throw new PacketCreationConflictError('job_lease_lost')
   changed(executor.update(shipments).set({
     status: 'created',
     packetaPacketId: validated.id,
