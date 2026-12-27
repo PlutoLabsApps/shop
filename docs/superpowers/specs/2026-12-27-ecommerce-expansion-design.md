@@ -148,6 +148,7 @@ All flows support mobile widths from 320 px, desktop, keyboard navigation, reduc
 | `/admin` | same | Redirect to `/admin/orders` when authenticated. |
 | `/admin/orders` | same | Paginated queue with status tabs and date ordering. There is no free-text order search. |
 | `/admin/orders/[id]` | same | Full order, payment, recipient, delivery, invoice, packet, timeline, and email panels with explicit actions. |
+| `/admin/orders/[id]/invoice` | same | Admin-only printable HTML invoice. Requires a valid admin session and an issued invoice for this order. |
 | `/admin/emails/[id]` | same | Protected metadata, plain-text body, delivery attempts, and sandboxed HTML preview. Resend creates a new audited attempt. |
 
 The legacy `/login` route redirects to `/checkout`, and `/en/login` redirects to `/en/checkout`; Google prefill is a checkout option rather than a required separate step. There is no `/search` route and no search query parameter on any endpoint.
@@ -194,9 +195,11 @@ A future provider gets new methods and signed webhook handlers without changing 
 
 A successful response creates the order, sets an order-scoped session, and returns a secure management URL. Confirmation states both `Order received` and `Payment pending` when applicable. The timeline distinguishes shop events from Packeta events. Raw Packeta text is mapped to localized status labels; upstream detail is available only in admin when safe.
 
-Each management link contains a new 256-bit random token. Only its SHA-256 hash is stored, so order confirmation, later automatic emails, and recovery each mint their own token without retaining raw tokens in jobs. Tokens expire after 90 days. Opening any active link exchanges it for a signed order cookie and removes the token from the visible URL with `history.replaceState`. The `__Host-pluto_order` cookie is `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, has no Domain, and lasts seven days. It contains only order ID, token version, issue time, and expiry; opening another order replaces it.
+Each management link contains a new 256-bit random token. Only its SHA-256 hash is stored, so order confirmation, later automatic emails, and recovery each mint their own token without retaining raw tokens in jobs. Tokens expire after 90 days. Every token row stores the `token_version` current when it was minted. Minting reads the order generation and inserts the hashed token in the same SQLite write transaction, so concurrent revocation either revokes that new row or causes minting to use the new generation. Orders start at token version 1.
 
-Order pages load no third-party scripts and use `Referrer-Policy: no-referrer`. Staff can revoke all management access by incrementing the order token version. Lost-link recovery invalidates earlier tokens and sends email only to the address already on the order.
+Opening any active link exchanges it for a signed order cookie and removes the token from the visible URL with `history.replaceState`. The `__Host-pluto_order` cookie is `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, has no Domain, and lasts seven days. It contains only order ID, token version, issue time, and expiry; opening another order replaces it. Every cookie-authorized request rechecks the cookie generation against the order's current generation.
+
+Order pages load no third-party scripts and use `Referrer-Policy: no-referrer`. Staff revocation and lost-link recovery each use one transaction to increment the order generation, set `revoked_at` on every existing token row, and only then mint a replacement in the recovery case. This invalidates earlier management links and cookies. Recovery sends the replacement only to the address already on the order.
 
 ### Admin order experience
 
@@ -206,7 +209,7 @@ The order detail provides:
 
 - Immutable customer, item, price, legal-consent, and delivery snapshots.
 - Payment reference and Mark paid action for placeholder payments.
-- Create packet, synchronize status, retrieve label, mark handed over, and cancel actions when legal for the current state.
+- Create packet, reconcile an unknown packet-creation outcome, synchronize status, retrieve label, mark handed over, and cancel actions when legal for the current state.
 - Printable invoice and protected PDF after issue.
 - Internal notes with author and timestamp.
 - Email status, safe error summaries, and resend actions.
@@ -514,7 +517,7 @@ Body:
 { orderNumber: string, accessToken: string }
 ```
 
-On success returns `{ "orderNumber": "PL-2026-000123", "expiresAt": "ISO" }` and sets the signed order cookie. The token must exist in `order_access_tokens`, match the order and current token version, and be unexpired and unrevoked. Invalid pairs return the same 401 response. The cookie contains only order ID, token version, issue time, and expiry.
+On success returns `{ "orderNumber": "PL-2026-000123", "expiresAt": "ISO" }` and sets the signed order cookie. In one `BEGIN IMMEDIATE` transaction, the server hashes the presented token, loads its `order_access_tokens` row and associated order, and requires `token.token_version == orders.access_token_version`, matching order ID and number, null `revoked_at`, and expiry in the future. It updates `last_used_at` using that validated generation and commits before issuing the cookie. A mismatched generation returns 401. If revocation follows a successful exchange, the per-request cookie generation check denies subsequent access. Invalid pairs return the same 401 response. The cookie contains only order ID, token version, issue time, and expiry.
 
 `GET /api/public/orders/:orderNumber`
 
@@ -558,11 +561,11 @@ type CustomerOrderResponse = {
 }
 ```
 
-It does not return access-token hashes, internal notes, admin identities, job payloads, or safe but unnecessary server metadata.
+It does not return access-token hashes, internal notes, admin identities, job payloads, or safe but unnecessary server metadata. Customer `invoice.htmlUrl` is the localized `/orders/[orderNumber]/invoice` or `/en/orders/[orderNumber]/invoice` application route and requires the matching customer order cookie. Customer `invoice.pdfUrl` targets the protected public PDF endpoint. An admin session by itself does not authorize either customer URL.
 
 `POST /api/public/orders/recover`
 
-Body `{ "orderNumber": string, "email": string, "locale": Locale }`. Always returns 202 with `{ "accepted": true }`. A match creates a new management token, increments the token version, revokes previous customer cookies, and queues a recovery email. Repeated requests are rate limited and use a generic response to prevent order enumeration.
+Body `{ "orderNumber": string, "email": string, "locale": Locale }`. Always returns 202 with `{ "accepted": true }`. On a match, one transaction increments `orders.access_token_version`, sets `revoked_at` on every existing token row, inserts the recovery token hash with the new generation, and queues the recovery email. Previous customer cookies and management links fail the generation or revocation checks. Repeated requests are rate limited and use a generic response to prevent order enumeration.
 
 `POST /api/public/orders/logout` clears the current order cookie. All customer mutations require a matching Origin header.
 
@@ -653,6 +656,7 @@ type AdminOrderDetail = Omit<CustomerOrderResponse, 'delivery' | 'invoice'> & {
   shipment: {
     status: 'not_created' | 'pending' | 'created' | 'submitted' | 'ready_for_pickup'
       | 'out_for_delivery' | 'delivered' | 'returning' | 'returned' | 'cancelled' | 'error'
+    creationAttempt: number
     packetaPacketId: string | null
     barcode: string | null
     courierNumber: string | null
@@ -685,6 +689,8 @@ type AdminOrderDetail = Omit<CustomerOrderResponse, 'delivery' | 'invoice'> & {
 
 The raw management token, session hashes, SMTP credentials, Packeta credentials, and Google access tokens are never included. Audit `data` uses per-event allowlists so it cannot become a side channel for secrets or full request payloads.
 
+Admin `invoice.htmlUrl` is exactly `/admin/orders/{id}/invoice`, and `invoice.pdfUrl` is `/api/admin/orders/{id}/invoice.pdf` when the artifact is ready. The HTML target is a server-rendered dynamic page that requires the valid admin session cookie, loads the issued invoice and line snapshots for that order after authorization, and returns `text/html; charset=utf-8` with private no-store and frame-denial headers. A customer order cookie does not authorize it. Unauthenticated HTML requests respond 302 to `/admin/login`, authenticated but forbidden requests return 403, and a missing order or invoice returns 404. The admin HTML and PDF use the same issued snapshot as the customer artifacts.
+
 ### Admin actions
 
 All order action and note bodies include `version`. All return the full updated admin order detail. Invalid transitions return 409 with a stable code. The feed-refresh body is empty because it does not mutate an order.
@@ -692,15 +698,42 @@ All order action and note bodies include `version`. All return the full updated 
 | Route | Additional body | Effect |
 | --- | --- | --- |
 | `POST /api/admin/orders/:id/actions/mark-paid` | `{ paidAt?: string, paymentReference?: string }` | Atomically marks placeholder payment paid, moves `awaiting_payment` to `paid`, and queues invoice issue. Successful invoice and PDF creation queues the payment email. |
-| `POST /api/admin/orders/:id/actions/create-packet` | none | Moves eligible `paid` order to `processing` and queues one packet-creation job. Does not claim a packet ID synchronously. |
+| `POST /api/admin/orders/:id/actions/create-packet` | none | For a `paid` order with no packet, creates the initial shipment and moves it to `processing`. Also retries a `processing` order only when its shipment is `not_created`, has no packet ID, and has no active creation job. Queues one job for the current `creation_attempt`; never claims a packet ID synchronously. |
+| `POST /api/admin/orders/:id/actions/reconcile-packet` | `{ outcome: 'found' | 'not_found', verificationNote: string, ... }` | Resolves an unknown creation outcome using the exact contract below. Found attaches upstream identifiers and queues synchronization without `createPacket`; not-found restores a retryable `not_created` state. |
 | `POST /api/admin/orders/:id/actions/sync-packet` | none | Calls or queues current status and full tracking sync, then maps shipment and order events. |
 | `POST /api/admin/orders/:id/actions/mark-shipped` | `{ shippedAt?: string }` | Records physical handover when eligible and queues shipping email. |
 | `POST /api/admin/orders/:id/actions/cancel` | `{ reason: string }` | Requests cancellation. An order without an active packet becomes cancelled immediately; otherwise it remains in its current pre-handover state until Packeta confirms packet cancellation. |
 | `POST /api/admin/orders/:id/actions/refund` | `{ refundedAt?: string, paymentReference?: string, reason: string }` | Records an externally completed refund. Does not charge or refund through a provider. |
-| `POST /api/admin/orders/:id/actions/revoke-access` | none | Increments customer token version and invalidates existing management sessions. |
+| `POST /api/admin/orders/:id/actions/revoke-access` | none | In one transaction increments `orders.access_token_version`, sets `revoked_at` on every token row, and audits the admin action. Existing management links and cookies fail subsequent generation checks. |
 | `POST /api/admin/orders/:id/notes` | `{ body: string }` | Adds an immutable internal note and audit event. |
 | `POST /api/admin/orders/:id/emails` | `{ type: EmailType }` | Queues a manual resend using the order locale and current issued artifacts. |
 | `POST /api/admin/delivery/packeta/refresh` | `{}` | Serializes and refreshes branch, box, and home-carrier feeds. |
+
+The reconciliation request is a discriminated union:
+
+```ts
+type ReconcilePacketRequest =
+  | {
+      version: number
+      outcome: 'found'
+      packetaPacketId: string
+      barcode: string
+      courierNumber?: string
+      verificationNote: string
+    }
+  | {
+      version: number
+      outcome: 'not_found'
+      verificationNote: string
+    }
+```
+
+Both outcomes require admin session, CSRF and Origin checks, the current order `version`, order status `processing`, shipment status `error`, `safeError: 'reconciliation_required'`, no stored packet ID, and no running creation job. `packetaPacketId` must contain the documented unsigned numeric ID as a string, `barcode` must be its valid Z-prefixed barcode, and `verificationNote` records where the admin checked the unique shop order number without including credentials or upstream response payloads. Identifier uniqueness conflicts and stale versions return 409.
+
+- **Found:** in one transaction, mark the unknown creation job `done` with `result_code: 'reconciled_externally'`, clear its lease and `last_safe_error`, store the packet ID, barcode, and optional courier number, set shipment status `created`, clear `safeError`, increment order and shipment versions, and append `packeta_reconciliation_found` with admin identity, identifiers, note, and server timestamp. Queue a `sync-packet` job for the attached packet. If home delivery lacks a courier number, that job obtains it through the documented carrier operation before label retrieval. The order remains `processing` until physical handover. This path never calls or queues `createPacket`.
+- **Not found:** in one transaction, mark the unknown creation job `failed` with `result_code: 'reconciled_not_found'`, clear its lease and `last_safe_error`, increment `shipments.creation_attempt`, set shipment status `not_created`, clear `safeError`, increment order and shipment versions, and append `packeta_reconciliation_not_found` with admin identity, note, and server timestamp. The order remains `processing`. No creation job is left active, so the versioned `create-packet` action is immediately eligible to queue a new job using the incremented attempt. The previous attempt cannot write its result because jobs carry and verify the attempt number.
+
+Both responses return the updated `AdminOrderDetail`. Every reconciliation is versioned and audited, and only the not-found path makes packet creation eligible again.
 
 Additional protected downloads:
 
@@ -726,7 +759,7 @@ The existing single product is seed data. Prices can be changed by a migration o
 ### Orders and audit
 
 - `orders`: `id`, `order_number` unique, `locale`, `status`, `payment_provider`, `payment_status`, `payment_reference`, `paid_at`, `refunded_at`, `currency`, `subtotal_minor`, `shipping_minor`, `vat_minor`, `total_minor`, `vat_rate_bps`, `vat_payer`, `customer_email`, `customer_phone`, `first_name`, `last_name`, `company_name`, `company_id`, `vat_id`, `billing_address_json`, `delivery_method`, `delivery_country`, `delivery_address_json`, `packeta_point_id`, `packeta_point_snapshot_json`, `home_carrier_id`, `home_carrier_snapshot_json`, `terms_version`, `privacy_version`, `terms_accepted_at`, `consent_ip_hash`, `access_token_version`, `version`, `created_at`, `updated_at`.
-- `order_access_tokens`: `id`, `order_id`, `token_hash` unique, `purpose` (`checkout`, `email`, `recovery`), `created_at`, `expires_at`, `revoked_at`, `last_used_at`. Raw tokens are never stored.
+- `order_access_tokens`: `id`, `order_id`, `token_hash` unique, `token_version`, `purpose` (`checkout`, `email`, `recovery`), `created_at`, `expires_at`, `revoked_at`, `last_used_at`. Raw tokens are never stored. An index on order ID and token version supports atomic generation checks and revocation of all rows.
 - `order_items`: `id`, `order_id`, `variant_id`, `product_snapshot_json`, `quantity`, `unit_list_minor`, `unit_current_minor`, `line_total_minor`, `currency`, `weight_grams`.
 - `order_events`: `id`, `order_id`, `actor_type` (`customer`, `admin`, `system`, `packeta`), `actor_id`, `event_type`, `data_json`, `created_at`. Events are append-only.
 - `order_notes`: `id`, `order_id`, `admin_email`, `body`, `created_at`.
@@ -739,7 +772,7 @@ Customer, billing, delivery, point, and product snapshots use versioned JSON sch
 - `packeta_points`: composite key `kind`, `id`, and `locale`, plus `country_code`, `name`, `street`, `city`, `postal_code`, `latitude`, `longitude`, `active`, `display_frontend`, `wheelchair_accessible`, `max_weight_grams`, `opening_hours_json`, `url`, `raw_safe_json`, `synced_at`.
 - `packeta_carriers`: `id`, `country_code`, `name`, `available`, `api_allowed`, `separate_house_number`, `requires_email`, `requires_phone`, `requires_size`, `max_weight_grams`, `currency`, `raw_safe_json`, `synced_at`.
 - `packeta_feed_state`: `feed_kind`, `locale`, `last_success_at`, `last_attempt_at`, `safe_error`, `payload_hash`.
-- `shipments`: `id`, `order_id` unique, `status`, `packeta_packet_id` unique when present, `barcode`, `carrier_id`, `courier_number`, `label_path`, `last_status_code`, `last_synced_at`, `stored_until`, `safe_error`, `version`, timestamps.
+- `shipments`: `id`, `order_id` unique, `status`, `creation_attempt`, `packeta_packet_id` unique when present, `barcode`, `carrier_id`, `courier_number`, `label_path`, `last_status_code`, `last_synced_at`, `stored_until`, `safe_error`, `version`, timestamps. `creation_attempt` starts at 1 and increments only after audited not-found reconciliation.
 - `shipment_events`: `id`, `shipment_id`, `source`, `external_code`, `occurred_at`, `safe_status_text`, `external_tracking_code`, `data_json`; unique shipment ID, source, external code, timestamp, and tracking code to deduplicate polling.
 
 Feed raw snapshots exclude credentials and retain only documented public point or carrier data. Order delivery snapshots survive later feed deletion.
@@ -757,7 +790,7 @@ Invoice number format is `INV-YYYY-NNNNNN`. PDF and HTML render the same databas
 - `admin_sessions`: `id_hash`, `email`, `name`, `csrf_context_hash`, `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`.
 - `emails`: `id`, `order_id`, `type`, `locale`, `to_email`, `from_email`, `subject`, `text_body`, `html_body`, `status` (`queued`, `sending`, `sent`, `failed`), `attempt_count`, `provider_message_id`, `safe_error`, `next_attempt_at`, `sent_at`, `manual_resend`, `created_at`, `updated_at`.
 - `email_attempts`: `id`, `email_id`, `attempt_number`, `started_at`, `finished_at`, `status`, `safe_error`, `provider_message_id`.
-- `jobs`: `id`, `type`, `dedupe_key` unique, `payload_json`, `status` (`queued`, `running`, `done`, `failed`), `attempt_count`, `max_attempts`, `run_at`, `locked_at`, `locked_by`, `last_safe_error`, `created_at`, `updated_at`.
+- `jobs`: `id`, `type`, `dedupe_key` unique, `payload_json`, `status` (`queued`, `running`, `done`, `failed`), `result_code`, `attempt_count`, `max_attempts`, `run_at`, `locked_at`, `locked_by`, `last_safe_error`, `created_at`, `updated_at`.
 - `rate_limits`: `key_hash`, `bucket_started_at`, `count`, `expires_at`; composite primary key on key hash and bucket start. Keys are keyed hashes of route class, trusted IP, and optional normalized recovery identity, never raw IPs or email addresses.
 
 Job payloads reference entity IDs rather than duplicating credentials or large PDF bodies. Email bodies do contain the management URL needed for delivery and are visible only through authorized admin preview. Operational logs use email ID and order ID, not message bodies.
@@ -789,7 +822,9 @@ Every transition checks the current version and records one order event. Automat
 
 Shipment statuses are `not_created`, `pending`, `created`, `submitted`, `ready_for_pickup`, `out_for_delivery`, `delivered`, `returning`, `returned`, `cancelled`, and `error`. Mapping uses Packeta numeric code and `codeText`, not localized free text. Unknown statuses preserve the raw safe status in admin and leave the last known customer state intact.
 
-`create-packet` is a durable singleton keyed by order ID. The worker locks the job and shipment, rechecks for an existing packet ID, validates packet attributes when appropriate, and calls `createPacket` only when none exists. A timeout after sending is an unknown outcome: the worker marks the shipment for reconciliation and does not blindly create another packet. Staff reconcile through Packeta using the unique shop order number before retrying. This is required because upstream packet creation is not assumed to be idempotent.
+Packet creation has at most one active durable job per order and uses the dedupe key `create_packet:{orderId}:{creationAttempt}`. The worker locks the job and shipment, verifies that the job attempt still equals `shipments.creation_attempt`, rechecks for an existing packet ID, validates packet attributes when appropriate, and calls `createPacket` only when none exists. It verifies the attempt again before writing any result, so a superseded worker cannot overwrite reconciliation.
+
+A timeout after sending is an unknown outcome: the worker marks the job `failed` with `last_safe_error: 'reconciliation_required'`, sets the shipment to `error` with the same safe error code, and releases its lease. It does not blindly create another packet. Staff check the unique shop order number in Packeta and submit the versioned `reconcile-packet` action. The found outcome attaches identifiers and resumes tracking without `createPacket`; the not-found outcome increments the attempt and makes `create-packet` eligible as defined in the admin contract.
 
 Polling for active packets runs every 15 minutes with jitter. Feed refresh runs four times daily between 07:00 and 21:00 local time at off-hour minutes, with a seasonal hourly option. A feed is stale after 24 hours. Existing cached points may be quoted with a warning until 72 hours; after that, new pickup orders return `delivery_unavailable`. Home delivery uses the configured enabled carrier snapshot and is validated again when creating a packet.
 
@@ -856,7 +891,7 @@ HTML uses a print stylesheet with A4 sizing, readable table headers, no navigati
 | Refund recorded | `order_refunded` | Amount and external refund reference, without claiming provider execution. |
 | Recovery requested | `tracking_link` | New secure management link. |
 
-Templates produce both HTML and plain text, use the order locale, and share the storefront's simple brand presentation. Whenever an email needs a management link, the renderer creates a new random token and stores only its hash before rendering the body; raw tokens never appear in job payloads. There are no tracking pixels, remote images, marketing inserts, or middle-dot characters. URLs use `APP_ORIGIN`; template interpolation is escaped. SMTP envelope from, display from, and reply-to are configurable.
+Templates produce both HTML and plain text, use the order locale, and share the storefront's simple brand presentation. Whenever an email needs a management link, the token service reads the current order generation and inserts the new token hash with that generation in one transaction before rendering the body; raw tokens never appear in job payloads. There are no tracking pixels, remote images, marketing inserts, or middle-dot characters. URLs use `APP_ORIGIN`; template interpolation is escaped. SMTP envelope from, display from, and reply-to are configurable.
 
 Automatic effects use a dedupe key such as order ID, type, and relevant invoice or shipment event. Manual resend creates a separate audited email row. SMTP provider message ID and timestamps are stored when available. Body retention is 90 days by default, after which bodies can be purged while retaining delivery metadata for order audit; order and invoice retention follows applicable accounting law.
 
@@ -960,12 +995,12 @@ No test files are introduced because the repository has no test suite. Verificat
 - Submit guest checkout for Z-Box, branch, and home address in each enabled country available in the test environment. Verify optional Google prefill never becomes required and every field remains editable.
 - Verify invalid variant, stale price, inactive point, invalid postal code, quantity abuse, and stale feed produce safe localized errors and no order.
 - Submit twice with one idempotency key and verify one order, one initial email, and one packet. A changed payload with the same key returns 409.
-- Verify the placeholder takes no card data and leaves the order awaiting payment. Record manual payment, receive localized email, open printable invoice, and download a valid Czech-character PDF.
+- Verify the placeholder takes no card data and leaves the order awaiting payment. Record manual payment, receive localized email, open the customer printable invoice, open the separate admin printable invoice through its `htmlUrl`, and download a valid Czech-character PDF. Confirm customer cookies cannot open the admin HTML route, admin cookies cannot open the customer HTML route, and unauthenticated admin HTML requests redirect to admin login.
 - Open the management link, verify token removal and cookie access, and confirm order number alone, another order's cookie, revoked links, and logged-out sessions cannot read order or invoice data.
 - In admin, reject a non-allowlisted Google account and incorrect audience. With an authorized account, filter orders without search, mark paid, create a Packeta packet, retrieve status and label, mark shipped, resend email, and observe every audit event.
-- Simulate SMTP and Packeta read failures. Verify durable retry, admin-visible failure, no order rollback, and no duplicate email or packet. Simulate packet-creation timeout and verify manual reconciliation is required.
+- Simulate SMTP and Packeta read failures. Verify durable retry, admin-visible failure, no order rollback, and no duplicate email or packet. Simulate a packet-creation timeout, then verify the found reconciliation attaches identifiers, audits the action, and resumes tracking without another `createPacket` call. Separately verify not-found reconciliation increments the attempt, leaves no active old job, permits exactly one retry from `processing`, and prevents the stale attempt from writing results.
 - Stop and restart Node during queued work. Verify orders persist and jobs recover without duplication.
-- Recover a lost management link, verify the generic response and new email, and confirm the old token is revoked.
+- Recover a lost management link, verify the generic response and new email, and confirm every earlier token row is revoked and every earlier generation fails both exchange and cookie access while the new generation works. Repeat through admin revocation and verify that no new email token can be minted with an old generation during concurrent revocation.
 - Open the static preview and verify browsing works while quote, order, tracking, invoice, and admin actions clearly report server-only availability.
 
 ### API and operations checks
