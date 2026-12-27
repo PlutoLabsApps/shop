@@ -162,6 +162,10 @@ const ORDER_EVENT_SCHEMAS = {
   invoice_issued: strictAuditSchema({ invoiceId: auditId, emailId: auditId.optional() }),
   invoice_ready: strictAuditSchema({ invoiceId: auditId, emailId: auditId.optional() }),
   invoice_failed: strictAuditSchema({ invoiceId: auditId, safeError: auditText(500) }),
+  packeta_creation_requested: strictAuditSchema({
+    jobId: auditId,
+    creationAttempt: z.number().int().positive().max(1_000_000),
+  }),
   packeta_dispatch_marked: strictAuditSchema({ ...shipmentAuditFields, jobId: auditId }),
   packeta_packet_created: strictAuditSchema({
     ...shipmentAuditFields,
