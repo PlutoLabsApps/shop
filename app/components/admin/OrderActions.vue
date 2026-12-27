@@ -40,7 +40,7 @@ const canCreate = computed(() => props.order.status === 'paid' || (props.order.s
 const canReconcile = computed(() => props.order.status === 'processing' && props.order.shipment.status === 'error' && props.order.shipment.safeError === 'reconciliation_required')
 const canSync = computed(() => ['processing', 'shipped'].includes(props.order.status) && Boolean(props.order.shipment.packetaPacketId) && ['created', 'submitted', 'ready_for_pickup', 'out_for_delivery', 'returning'].includes(props.order.shipment.status))
 const canShip = computed(() => props.order.status === 'processing' && Boolean(props.order.shipment.packetaPacketId) && ['created', 'submitted'].includes(props.order.shipment.status))
-const cancellationPending = computed(() => props.order.status !== 'cancelled' && props.order.audit.some((event) => event.eventType === 'order_cancellation_requested'))
+const cancellationPending = computed(() => props.order.status !== 'cancelled' && props.order.shipment.status === 'error' && props.order.shipment.safeError === 'reconciliation_required')
 const canCancel = computed(() => ['awaiting_payment', 'paid', 'processing'].includes(props.order.status) && !cancellationPending.value)
 const canRefund = computed(() => ['paid', 'processing', 'delivered', 'returned'].includes(props.order.status) && props.order.paymentStatus === 'paid')
 

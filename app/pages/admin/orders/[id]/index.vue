@@ -15,7 +15,7 @@ const notice = ref('')
 const noteBody = ref('')
 const notePending = ref(false)
 const resendPending = ref<EmailType | null>(null)
-const cancellationPending = computed(() => order.value?.status !== 'cancelled' && Boolean(order.value?.audit.some((event) => event.eventType === 'order_cancellation_requested')))
+const cancellationPending = computed(() => order.value?.status !== 'cancelled' && order.value?.shipment.status === 'error' && order.value?.shipment.safeError === 'reconciliation_required')
 
 async function load(): Promise<void> {
   loading.value = true
