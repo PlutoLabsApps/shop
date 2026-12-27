@@ -1,35 +1,30 @@
-<script setup>
-import { ALCANTARA_COLOURS } from '~/composables/useShop'
-
-defineProps({
-  heading: { type: String, default: 'Your selection' },
-})
-
-const { order } = useShop()
+<script setup lang="ts">
+withDefaults(defineProps<{ heading?: string }>(), { heading: '' })
+const { locale, t } = useLocale()
+const { selectedVariant } = useShop()
 </script>
 
 <template>
-  <div class="order-summary" :aria-label="heading">
-    <h2 class="summary-heading">{{ heading }}</h2>
-    <div class="summary-product" v-if="order">
-      <span
-        class="summary-swatch"
-        :style="{ '--swatch': ALCANTARA_COLOURS[order.colour]?.swatch || '#abb0b5' }"
-        aria-hidden="true"
-      />
-      <div>
-        <p class="summary-name">Alcantara sticker · {{ order.colourLabel }}</p>
-        <p class="summary-detail">For {{ order.layoutLabel }}</p>
+  <div class="order-summary" :aria-label="heading || t('orderSummaryHeading')">
+    <h2 class="summary-heading">{{ heading || t('orderSummaryHeading') }}</h2>
+    <template v-if="selectedVariant">
+      <div class="summary-product">
+        <span class="summary-swatch" :style="{ '--swatch': selectedVariant.swatch }" aria-hidden="true" />
+        <div>
+          <p class="summary-name">{{ selectedVariant.colourLabel }}</p>
+          <p class="summary-detail">{{ selectedVariant.modelLabel }}</p>
+        </div>
       </div>
-    </div>
-    <div class="summary-price-row" v-if="order">
-      <span class="summary-price-label">Product price</span>
-      <div>
-        <strong class="summary-price">{{ formatCzk(order.price.current) }}</strong>
-        <span class="summary-sale" v-show="order.price.onSale">
-          <del>{{ formatCzk(order.price.base) }}</del> · −50%
-        </span>
+      <div class="summary-price-row">
+        <span class="summary-price-label">{{ t('productPrice') }}</span>
+        <div>
+          <strong class="summary-price">{{ formatMoney(selectedVariant.unitCurrent, locale) }}</strong>
+          <span v-if="selectedVariant.unitList.amountMinor !== selectedVariant.unitCurrent.amountMinor" class="summary-sale">
+            <del>{{ formatMoney(selectedVariant.unitList, locale) }}</del>
+          </span>
+        </div>
       </div>
-    </div>
+    </template>
+    <p v-else class="summary-detail">{{ t('catalogLoading') }}</p>
   </div>
 </template>
