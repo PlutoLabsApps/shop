@@ -790,7 +790,7 @@ Invoice number format is `INV-YYYY-NNNNNN`. PDF and HTML render the same databas
 - `admin_sessions`: `id_hash`, `email`, `name`, `csrf_context_hash`, `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`.
 - `emails`: `id`, `order_id`, `type`, `locale`, `to_email`, `from_email`, `subject`, `text_body`, `html_body`, `status` (`queued`, `sending`, `sent`, `failed`), `attempt_count`, `provider_message_id`, `safe_error`, `next_attempt_at`, `sent_at`, `manual_resend`, `created_at`, `updated_at`.
 - `email_attempts`: `id`, `email_id`, `attempt_number`, `started_at`, `finished_at`, `status`, `safe_error`, `provider_message_id`.
-- `jobs`: `id`, `type`, `dedupe_key` unique, `payload_json`, `status` (`queued`, `running`, `done`, `failed`), `result_code`, `dispatch_state` (`not_dispatched`, `possibly_dispatched`, `committed`), `dispatch_marked_at`, `attempt_count`, `max_attempts`, `run_at`, `locked_at`, `locked_by`, `last_safe_error`, `created_at`, `updated_at`. Every `create_packet` job starts as `not_dispatched` with a null marker timestamp; other job types use null dispatch fields. The marker and timestamp are updated only in the transactional worker protocol below.
+- `jobs`: `id`, `type`, `dedupe_key` unique, `payload_json`, `status` (`queued`, `running`, `done`, `failed`), `result_code`, `dispatch_state` (`not_dispatched`, `possibly_dispatched`, `committed`), `dispatch_marked_at`, `attempt_count`, `max_attempts`, `run_at`, `locked_at`, `locked_by`, `lease_token` unique when present, `lease_expires_at`, `last_safe_error`, `created_at`, `updated_at`. Every `create_packet` job starts as `not_dispatched` with a null marker timestamp; other job types use null dispatch fields. The marker and timestamp are updated only in the transactional worker protocol below.
 - `rate_limits`: `key_hash`, `bucket_started_at`, `count`, `expires_at`; composite primary key on key hash and bucket start. Keys are keyed hashes of route class, trusted IP, and optional normalized recovery identity, never raw IPs or email addresses.
 
 Job payloads reference entity IDs rather than duplicating credentials or large PDF bodies. Email bodies do contain the management URL needed for delivery and are visible only through authorized admin preview. Operational logs use email ID and order ID, not message bodies.
@@ -824,13 +824,15 @@ Shipment statuses are `not_created`, `pending`, `created`, `submitted`, `ready_f
 
 Packet creation has at most one active durable job per order and uses the dedupe key `create_packet:{orderId}:{creationAttempt}`. Shipment creation transitions are `not_created -> pending` when a job is queued, `pending -> created` only when upstream identifiers are committed, `pending -> error` with `reconciliation_required` after any uncertain dispatch, `error -> created` for found reconciliation, and `error -> not_created` with an incremented attempt for not-found reconciliation. A job that never reaches its dispatch marker leaves the shipment `pending` and may be requeued; it never calls Packeta.
 
-The worker uses this required protocol. `transaction` means `BEGIN IMMEDIATE`, and every assertion failure aborts that transaction:
+The worker uses this required protocol. `transaction` means `BEGIN IMMEDIATE`, and every assertion failure aborts that transaction. Each claim generates a unique `leaseToken` and bounded `leaseExpiresAt`. Inside every transaction, `job` and `shipment` are freshly reloaded and locked for update, so assertions never rely on the worker's stale in-memory rows:
 
 ```ts
-async function runCreatePacket(job, workerId) {
+async function runCreatePacket(job, workerId, leaseToken) {
   // Claim and attribute validation finish before this point.
   await transaction(() => {
-    assert(job.status === 'running' && job.lockedBy === workerId)
+    assert(job.status === 'running')
+    assert(job.lockedBy === workerId && job.leaseToken === leaseToken)
+    assert(job.leaseExpiresAt > now())
     assert(job.creationAttempt === shipment.creationAttempt)
     assert(job.dispatchState === 'not_dispatched')
     assert(shipment.packetaPacketId === null)
@@ -851,12 +853,16 @@ async function runCreatePacket(job, workerId) {
 
   try {
     await transaction(() => {
+      assert(job.status === 'running')
+      assert(job.lockedBy === workerId && job.leaseToken === leaseToken)
+      assert(job.leaseExpiresAt > now())
       assert(job.creationAttempt === shipment.creationAttempt)
       assert(job.dispatchState === 'possibly_dispatched')
       assert(shipment.packetaPacketId === null)
       shipment.packetaPacketId = packet.id
       shipment.barcode = packet.barcode
       shipment.status = 'created'
+      shipment.safeError = null
       job.dispatchState = 'committed'
       job.status = 'done'
       job.resultCode = 'created'
@@ -871,7 +877,11 @@ async function runCreatePacket(job, workerId) {
 }
 ```
 
-If the pre-dispatch transaction fails, no upstream call has begun. The worker may retry only while the persisted marker remains `not_dispatched`; if the local error cannot be written, expired-lease recovery applies. After the marker commits, every upstream exception, process crash, or local result-write failure is treated as uncertain. `bestEffortMarkReconciliationRequired` uses one transaction to verify the attempt and absent packet ID, mark the job `failed` with `last_safe_error: 'reconciliation_required'`, release its lease, set the shipment to `error` with the same code, and append a deduplicated system audit event. If that write also fails, expired-lease recovery performs the same transition. No catch path requeues a marked job.
+If the pre-dispatch transaction fails, no upstream call has begun. The worker may retry only while the persisted marker remains `not_dispatched`; if the local error cannot be written, expired-lease recovery applies. After the marker commits, every upstream exception, process crash, or local result-write failure is treated as uncertain.
+
+`bestEffortMarkReconciliationRequired` also reloads the job for update and first requires the same `running` status, worker ID, lease token, and unexpired lease. A stale worker returns without any database write. Only a current worker proceeds to verify the attempt and absent packet ID, mark the job `failed` with `last_safe_error: 'reconciliation_required'`, release its lease and token, set the shipment to `error` with the same code, and append a deduplicated system audit event. If that write fails, expired-lease recovery performs the same transition. No catch path requeues a marked job.
+
+If the result-commit assertions fail after lease expiry or recovery, the late response is discarded with only a credential-free operational log. It does not attach the packet, clear either error, change either version, or alter job or shipment state. The recovered job remains `failed`, shipment remains `error` with `safeError: 'reconciliation_required'`, and packet ID remains null. Found reconciliation remains the sole `error -> created` path and is responsible for attaching the upstream identifiers, clearing job and shipment errors, committing the recovered dispatch, and queuing synchronization atomically.
 
 Expired-lease recovery handles `create_packet` separately from all other jobs in one transaction per job:
 
@@ -1055,6 +1065,7 @@ No test files are introduced because the repository has no test suite. Verificat
 - In admin, reject a non-allowlisted Google account and incorrect audience. With an authorized account, filter orders without search, mark paid, create a Packeta packet, retrieve status and label, mark shipped, resend email, and observe every audit event.
 - Simulate SMTP and Packeta read failures. Verify durable retry, admin-visible failure, no order rollback, and no duplicate email or packet. Simulate an explicit packet-creation timeout and verify it persists `possibly_dispatched` and enters reconciliation without retrying.
 - Using an authorized Packeta test double, crash Node after upstream acceptance but before the local packet-ID commit. Restart and verify the persisted marker makes expired-lease recovery choose `reconciliation_required`, no second `createPacket` call occurs, and found reconciliation attaches the accepted identifiers, sets the recovered job `committed`, audits the action, and resumes tracking.
+- Delay an upstream success until after its lease expires and expired-lease recovery has marked the job `failed` and shipment `error`. Release the success while attempt, `possibly_dispatched`, and absent-packet conditions still hold. Verify the stale worker's running-job, owner, lease-token, and lease-expiry assertions reject the commit; its error handler performs no writes; and packet ID, job status, shipment status, both errors, and both versions remain in their recovered states. Then verify found reconciliation attaches the packet atomically, clears both errors, sets the recovered job `committed`, and queues synchronization.
 - Force a local database-write failure after upstream acceptance but before the packet-ID commit. Verify best-effort or expired-lease recovery again prevents requeue and requires reconciliation, then attach those accepted identifiers through found reconciliation without another upstream creation.
 - For a separate uncertain dispatch where the authorized Packeta check confirms no packet exists, reconcile as not-found. Verify the old marked job remains audit history, the attempt increments, exactly one new `not_dispatched` job is eligible from `processing`, and the stale attempt cannot write results.
 - Stop and restart Node during queued work. Verify orders persist and ordinary jobs recover without duplication. For packet creation, restart before the dispatch marker and verify safe requeue, then restart after the marker and verify reconciliation instead of requeue.
