@@ -13,7 +13,8 @@ import { assertOrigin, rateLimit, readJsonBody } from '../../../utils/http'
 export default defineEventHandler(async (event): Promise<RecoverOrderResponse> => {
   assertOrigin(event)
   const input = await readJsonBody(event, recoverOrderRequestSchema, 2048)
-  rateLimit(event, 'recovery', `${input.orderNumber}:${input.email}`)
+  rateLimit(event, 'recovery')
+  rateLimit(event, 'recovery_email', input.email)
   try {
     transaction((tx) => {
       const order = tx.select().from(orders).where(and(

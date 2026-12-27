@@ -191,6 +191,8 @@ function createIssuedInvoice(orderId: string): { invoiceId: string, artifactStat
         sortOrder: line.sortOrder,
       }).run()
     }
+    getDatabase().$client.prepare('INSERT INTO invoice_order_snapshots (invoice_id, order_number) VALUES (?, ?)')
+      .run(invoiceId, order.orderNumber)
     appendOrderEvent(tx, {
       orderId,
       actor: { actorType: 'system', actorId: null },
@@ -203,7 +205,10 @@ function createIssuedInvoice(orderId: string): { invoiceId: string, artifactStat
 
 function safeArtifactError(error: unknown): string {
   if (error instanceof ConfigurationError) return `${error.code}: ${error.setting}`.slice(0, 500)
-  const code = error instanceof Error && /^[a-z][a-z0-9_:-]{1,100}$/.test(error.message) ? error.message : 'invoice_pdf_generation_failed'
+  const message = error instanceof Error ? error.message : ''
+  const code = /^configuration_[a-z0-9_]*: [A-Z][A-Z0-9_]*$/.test(message) || /^[a-z][a-z0-9_:-]{1,100}$/.test(message)
+    ? message
+    : 'invoice_pdf_generation_failed'
   return code.slice(0, 500)
 }
 
@@ -255,29 +260,30 @@ export async function issueInvoice(orderId: string): Promise<{ invoiceId: string
 
 export async function getIssuedInvoiceByOrder(orderId: string): Promise<InvoiceSnapshot | null> {
   const database = getDatabase()
-  const row = database.select({ invoice: invoices, orderNumber: orders.orderNumber })
-    .from(invoices).innerJoin(orders, eq(invoices.orderId, orders.id))
-    .where(eq(invoices.orderId, orderId)).get()
+  const row = database.select().from(invoices).where(eq(invoices.orderId, orderId)).get()
   if (!row) return null
-  const lines = database.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, row.invoice.id))
+  const storedOrder = database.$client.prepare('SELECT order_number FROM invoice_order_snapshots WHERE invoice_id = ?')
+    .get(row.id) as { order_number: string } | undefined
+  if (!storedOrder) throw new Error('invoice_order_snapshot_missing')
+  const lines = database.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, row.id))
     .orderBy(asc(invoiceItems.sortOrder)).all()
-  const storedCustomer = JSON.parse(row.invoice.customerSnapshotJson) as {
+  const storedCustomer = JSON.parse(row.customerSnapshotJson) as {
     version: 1
     customer: CustomerInput
     billingAddress: InvoiceSnapshot['billingAddress']
   }
   return {
-    id: row.invoice.id,
-    orderId: row.invoice.orderId,
-    orderNumber: row.orderNumber,
-    number: row.invoice.invoiceNumber,
-    locale: row.invoice.locale as InvoiceSnapshot['locale'],
-    issuedAt: new Date(row.invoice.issuedAt).toISOString(),
-    taxableSupplyDate: row.invoice.taxableSupplyDate,
-    supplier: JSON.parse(row.invoice.supplierSnapshotJson) as InvoiceSupplierSnapshot,
+    id: row.id,
+    orderId: row.orderId,
+    orderNumber: storedOrder.order_number,
+    number: row.invoiceNumber,
+    locale: row.locale as InvoiceSnapshot['locale'],
+    issuedAt: new Date(row.issuedAt).toISOString(),
+    taxableSupplyDate: row.taxableSupplyDate,
+    supplier: JSON.parse(row.supplierSnapshotJson) as InvoiceSupplierSnapshot,
     customer: storedCustomer.customer,
     billingAddress: storedCustomer.billingAddress,
-    delivery: JSON.parse(row.invoice.deliverySnapshotJson) as AdminOrderDetail['delivery'],
+    delivery: JSON.parse(row.deliverySnapshotJson) as AdminOrderDetail['delivery'],
     items: lines.map((line): InvoiceLineSnapshot => ({
       kind: line.kind as InvoiceLineSnapshot['kind'],
       description: (JSON.parse(line.descriptionJson) as { version: 1, description: string }).description,
@@ -290,13 +296,13 @@ export async function getIssuedInvoiceByOrder(orderId: string): Promise<InvoiceS
       sortOrder: line.sortOrder,
     })),
     currency: 'CZK',
-    subtotalMinor: row.invoice.subtotalMinor,
-    shippingMinor: row.invoice.shippingMinor,
-    vatMinor: row.invoice.vatMinor,
-    totalMinor: row.invoice.totalMinor,
-    vatRateBps: row.invoice.vatRateBps,
-    vatPayer: row.invoice.vatPayer,
-    paymentReference: row.invoice.paymentReference,
-    artifactStatus: row.invoice.artifactStatus as InvoiceSnapshot['artifactStatus'],
+    subtotalMinor: row.subtotalMinor,
+    shippingMinor: row.shippingMinor,
+    vatMinor: row.vatMinor,
+    totalMinor: row.totalMinor,
+    vatRateBps: row.vatRateBps,
+    vatPayer: row.vatPayer,
+    paymentReference: row.paymentReference,
+    artifactStatus: row.artifactStatus as InvoiceSnapshot['artifactStatus'],
   }
 }

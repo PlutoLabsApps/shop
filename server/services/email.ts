@@ -14,6 +14,12 @@ import { getInvoicePdf } from './invoicePdf'
 import { mintOrderToken, orderManagementUrl } from './orderAccess'
 import { renderEmail, type EmailOrder } from './emailTemplates'
 
+export type EmailPreview = AdminEmailPreview & {
+  envelopeFrom: string
+  displayFrom: string
+  replyTo: string
+}
+
 export type MailTransport = {
   sendMail(message: {
     from: { name: string, address: string }
@@ -134,6 +140,13 @@ function emailOrder(orderId: string): EmailOrder {
   }
 }
 
+function storedSender(emailId: string): { displayFrom: string, replyTo: string } {
+  const row = getDatabase().$client.prepare('SELECT display_from, reply_to FROM emails WHERE id = ?')
+    .get(emailId) as { display_from: string, reply_to: string | null } | undefined
+  if (!row?.display_from || !row.reply_to) throw new Error('configuration_error: email_sender_snapshot')
+  return { displayFrom: row.display_from, replyTo: row.reply_to }
+}
+
 async function ensureRendered(emailId: string): Promise<void> {
   const database = getDatabase()
   const current = database.select().from(emails).where(eq(emails.id, emailId)).get()
@@ -225,6 +238,7 @@ export async function processEmailJob(jobId: string, transport?: MailTransport):
   let email = database.select().from(emails).where(eq(emails.id, payload.emailId)).get()
   if (!email) throw new Error('validation_email_not_found')
   if (email.status === 'sent') return
+  const sender = storedSender(email.id)
   await ensureRendered(email.id)
   email = database.select().from(emails).where(eq(emails.id, email.id)).get()!
   const attempt = beginAttempt(email.id)
@@ -238,9 +252,9 @@ export async function processEmailJob(jobId: string, transport?: MailTransport):
         }]
       : undefined
     const result = await mailTransport.sendMail({
-      from: { name: 'Plutolabs', address: email.fromEmail },
+      from: { name: sender.displayFrom, address: email.fromEmail },
       to: email.toEmail,
-      replyTo: required('MAIL_REPLY_TO'),
+      replyTo: sender.replyTo,
       envelope: { from: email.fromEmail, to: email.toEmail },
       subject: email.subject,
       text: email.textBody,
@@ -255,9 +269,12 @@ export async function processEmailJob(jobId: string, transport?: MailTransport):
   }
 }
 
-export async function getEmailPreview(emailId: string): Promise<AdminEmailPreview> {
-  const email = getDatabase().select().from(emails).where(eq(emails.id, emailId)).get()
+export async function getEmailPreview(emailId: string): Promise<EmailPreview> {
+  const database = getDatabase()
+  const email = database.select().from(emails).where(eq(emails.id, emailId)).get()
   if (!email) throw new Error('email_not_found')
+  const sender = database.$client.prepare('SELECT display_from, reply_to FROM emails WHERE id = ?')
+    .get(emailId) as { display_from: string, reply_to: string | null }
   return {
     id: email.id,
     orderId: email.orderId,
@@ -265,6 +282,9 @@ export async function getEmailPreview(emailId: string): Promise<AdminEmailPrevie
     status: email.status as AdminEmailPreview['status'],
     toEmail: email.toEmail,
     fromEmail: email.fromEmail,
+    envelopeFrom: email.fromEmail,
+    displayFrom: sender.display_from,
+    replyTo: sender.reply_to ?? '',
     subject: email.subject,
     textBody: email.textBody,
     htmlBody: email.htmlBody,

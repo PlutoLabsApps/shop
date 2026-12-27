@@ -326,6 +326,13 @@ export function queueEmail(
   if (!order) throw new Error('order_not_found')
   const fromEmail = process.env.MAIL_FROM?.trim()
   if (!fromEmail) throw new Error('configuration_error: MAIL_FROM')
+  const displayFrom = process.env.MAIL_DISPLAY_FROM?.trim() || 'Plutolabs'
+  const replyTo = process.env.MAIL_REPLY_TO?.trim()
+  if (!replyTo) throw new Error('configuration_error: MAIL_REPLY_TO')
+  if (displayFrom.length > 160 || /[\r\n]/.test(displayFrom)) throw new Error('configuration_error: MAIL_DISPLAY_FROM')
+  if (fromEmail.length > 254 || replyTo.length > 254 || /[\r\n]/.test(fromEmail) || /[\r\n]/.test(replyTo)) {
+    throw new Error('configuration_error: MAIL_ADDRESS')
+  }
   const emailId = randomUUID()
   const now = Date.now()
   executor.insert(emails).values({
@@ -345,6 +352,8 @@ export function queueEmail(
     createdAt: now,
     updatedAt: now,
   }).run()
+  getDatabase().$client.prepare('UPDATE emails SET display_from = ?, reply_to = ? WHERE id = ?')
+    .run(displayFrom, replyTo, emailId)
   const jobId = enqueueJob(executor, {
     type: 'email',
     dedupeKey: input.dedupeKey,

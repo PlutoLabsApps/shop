@@ -22,7 +22,11 @@ export async function processInvoiceJob(jobId: string): Promise<void> {
   const payload = JSON.parse(job.payloadJson) as { orderId?: unknown }
   if (typeof payload.orderId !== 'string') throw new Error('validation_invoice_job_payload')
   const result = await issueInvoice(payload.orderId)
-  if (result.artifactStatus === 'failed') throw new Error('invoice_artifact_failed')
+  if (result.artifactStatus === 'failed') {
+    const failure = getDatabase().$client.prepare('SELECT artifact_safe_error FROM invoices WHERE id = ?')
+      .get(result.invoiceId) as { artifact_safe_error: string | null } | undefined
+    throw new Error(failure?.artifact_safe_error || 'invoice_artifact_failed')
+  }
 }
 
 export async function runCleanup(now = new Date()): Promise<void> {
