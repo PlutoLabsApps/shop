@@ -131,6 +131,7 @@ CREATE TABLE order_events (
   created_at integer NOT NULL
 );
 CREATE INDEX order_events_order_created_idx ON order_events(order_id, created_at);
+CREATE UNIQUE INDEX order_events_job_dedupe_unique ON order_events(order_id, event_type, json_extract(data_json, '$.jobId')) WHERE json_extract(data_json, '$.jobId') IS NOT NULL;
 CREATE TRIGGER order_events_append_only BEFORE UPDATE ON order_events
 BEGIN SELECT RAISE(ABORT, 'order_events_append_only'); END;
 

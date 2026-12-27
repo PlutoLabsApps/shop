@@ -1,26 +1,35 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { LEGAL_VERSIONS } from './shared/content/legalVersions'
+import { PREVIEW_CATALOG } from './shared/content/catalogSeed'
+
+const CHECKOUT_PAGES = ['app/pages/checkout.vue', 'app/pages/en/checkout.vue'] as const
+const hasMailOrderFallback = CHECKOUT_PAGES.some((file) => existsSync(file) && readFileSync(file, 'utf8').includes('mailto:'))
 
 const PRERENDER_ROUTES = [
   ['/', 'app/pages/index.vue'],
   ['/cart', 'app/pages/cart.vue'],
-  ['/checkout', 'app/pages/checkout.vue'],
+  ...(!hasMailOrderFallback ? CHECKOUT_PAGES.map((file) => [file.includes('/en/') ? '/en/checkout' : '/checkout', file] as const) : []),
   ['/terms', 'app/pages/terms.vue'],
   ['/privacy-policy', 'app/pages/privacy-policy.vue'],
   ['/en', 'app/pages/en/index.vue'],
   ['/en/cart', 'app/pages/en/cart.vue'],
-  ['/en/checkout', 'app/pages/en/checkout.vue'],
   ['/en/terms', 'app/pages/en/terms.vue'],
   ['/en/privacy-policy', 'app/pages/en/privacy-policy.vue'],
 ] as const
 
 const prerenderRoutes = PRERENDER_ROUTES.filter(([, file]) => existsSync(file)).map(([route]) => route)
-import { PREVIEW_CATALOG } from './shared/content/catalogSeed'
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-12-01',
   ssr: false,
   devtools: { enabled: false },
+  hooks: {
+    'pages:extend': (pages) => {
+      if (!hasMailOrderFallback) return
+      const unavailable = new Set(['/checkout', '/en/checkout'])
+      pages.splice(0, pages.length, ...pages.filter((page) => !unavailable.has(page.path)))
+    },
+  },
   app: {
     baseURL: '/',
     head: {

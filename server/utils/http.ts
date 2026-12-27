@@ -133,6 +133,72 @@ export function rateLimit(event: H3Event, className: string, identity?: string):
   }
 }
 
+class PayloadTooLargeError extends Error {}
+
+function destroyRequestAfterResponse(event: H3Event): void {
+  const request = event.node.req
+  const response = event.node.res
+  response.shouldKeepAlive = false
+  request.resume()
+  const destroy = () => {
+    if (!request.destroyed) request.destroy()
+  }
+  response.once('finish', () => {
+    if (request.readableEnded) destroy()
+  })
+  response.once('close', () => {
+    if (request.readableEnded) destroy()
+  })
+  request.once('end', () => {
+    if (response.writableEnded) destroy()
+  })
+}
+
+async function readLimitedBody(event: H3Event, maxBytes: number): Promise<Buffer> {
+  const request = event.node.req
+  return await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    let settled = false
+    const cleanup = () => {
+      request.off('data', onData)
+      request.off('end', onEnd)
+      request.off('error', onError)
+      request.off('aborted', onAborted)
+    }
+    const fail = (error: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+    const onData = (chunk: Buffer | string) => {
+      if (settled) return
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += buffer.byteLength
+      if (size > maxBytes) {
+        destroyRequestAfterResponse(event)
+        fail(new PayloadTooLargeError())
+        return
+      }
+      chunks.push(buffer)
+    }
+    const onEnd = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(Buffer.concat(chunks, size))
+    }
+    const onError = (error: Error) => fail(error)
+    const onAborted = () => fail(new SyntaxError('Request body aborted'))
+    request.on('data', onData)
+    request.once('end', onEnd)
+    request.once('error', onError)
+    request.once('aborted', onAborted)
+    request.resume()
+  })
+}
+
 export async function readJsonBody<S extends z.ZodType>(
   event: H3Event,
   schema: S,
@@ -144,12 +210,19 @@ export async function readJsonBody<S extends z.ZodType>(
   const contentType = getHeader(event, 'content-type')?.split(';', 1)[0]?.trim().toLowerCase()
   if (contentType !== 'application/json') throwHttpError(event, 415, 'unsupported_media_type')
   const declaredLength = Number(getHeader(event, 'content-length') || 0)
-  if (declaredLength > maxBytes) throwHttpError(event, 413, 'payload_too_large')
-  const raw = await readRawBody(event, false)
-  const bytes = raw ? Buffer.byteLength(raw, 'utf8') : 0
-  if (bytes > maxBytes) throwHttpError(event, 413, 'payload_too_large')
-  if (!raw) throwHttpError(event, 400, 'invalid_json')
-  const text = typeof raw === 'string' ? raw : raw.toString('utf8')
+  if (declaredLength > maxBytes) {
+    destroyRequestAfterResponse(event)
+    throwHttpError(event, 413, 'payload_too_large')
+  }
+  let raw: Buffer
+  try {
+    raw = await readLimitedBody(event, maxBytes)
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) throwHttpError(event, 413, 'payload_too_large')
+    throw error
+  }
+  if (!raw.length) throwHttpError(event, 400, 'invalid_json')
+  const text = raw.toString('utf8')
   try {
     const parsed = schema.safeParse(JSON.parse(text))
     if (!parsed.success) {

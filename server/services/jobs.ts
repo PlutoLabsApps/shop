@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, eq, lte, or, sql } from 'drizzle-orm'
 import type { EmailType, Locale } from '../../shared/types/api'
 import { getDatabase, transaction, type DbExecutor } from '../database/client'
-import { emails, jobs, orders, shipments } from '../database/schema'
+import { emails, jobs, orderEvents, orders, shipments } from '../database/schema'
 
 export type JobType = 'email' | 'invoice' | 'create_packet' | 'sync_packet' | 'packeta_feed' | 'cleanup'
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -136,14 +136,14 @@ export function getJobHandler(type: JobType): JobHandler {
 
 type ClaimResult = { kind: 'claimed', job: JobRecord } | { kind: 'retry' }
 
-function recoverCreationJob(row: typeof jobs.$inferSelect, now: number): boolean {
+function recoverCreationJob(executor: DbExecutor, row: typeof jobs.$inferSelect, now: number): boolean {
   const payload = JSON.parse(row.payloadJson) as { orderId?: unknown }
   const shipment = typeof payload.orderId === 'string'
-    ? getDatabase().select().from(shipments).where(eq(shipments.orderId, payload.orderId)).get()
+    ? executor.select().from(shipments).where(eq(shipments.orderId, payload.orderId)).get()
     : undefined
   if (row.dispatchState === 'not_dispatched' && row.dispatchMarkedAt === null) return true
   if (row.dispatchState === 'committed' && shipment?.packetaPacketId) {
-    getDatabase().update(jobs).set({
+    executor.update(jobs).set({
       status: 'done',
       resultCode: row.resultCode ?? 'created',
       lockedAt: null,
@@ -153,14 +153,14 @@ function recoverCreationJob(row: typeof jobs.$inferSelect, now: number): boolean
       lastSafeError: null,
       updatedAt: now,
     }).where(eq(jobs.id, row.id)).run()
-    getDatabase().update(shipments).set({
+    executor.update(shipments).set({
       status: 'created',
       safeError: null,
       updatedAt: now,
     }).where(eq(shipments.id, shipment.id)).run()
     return false
   }
-  getDatabase().update(jobs).set({
+  executor.update(jobs).set({
     status: 'failed',
     resultCode: row.resultCode ?? 'reconciliation_required',
     lockedAt: null,
@@ -171,11 +171,20 @@ function recoverCreationJob(row: typeof jobs.$inferSelect, now: number): boolean
     updatedAt: now,
   }).where(eq(jobs.id, row.id)).run()
   if (shipment && !shipment.packetaPacketId) {
-    getDatabase().update(shipments).set({
+    executor.update(shipments).set({
       status: 'error',
       safeError: 'reconciliation_required',
       updatedAt: now,
     }).where(eq(shipments.id, shipment.id)).run()
+    executor.insert(orderEvents).values({
+      id: randomUUID(),
+      orderId: shipment.orderId,
+      actorType: 'system',
+      actorId: null,
+      eventType: 'packeta_reconciliation_required',
+      dataJson: JSON.stringify({ jobId: row.id }),
+      createdAt: now,
+    }).onConflictDoNothing().run()
   }
   return false
 }
@@ -197,7 +206,7 @@ export function claimNextJob(workerId: string, leaseDurationMs: number): JobReco
       const expired = row.status === 'running' && (row.leaseExpiresAt ?? 0) <= now
       const claimable = (row.status === 'queued' && row.runAt <= now) || expired
       if (!claimable) return { kind: 'retry' }
-      if (expired && row.type === 'create_packet' && !recoverCreationJob(row, now)) return { kind: 'retry' }
+      if (expired && row.type === 'create_packet' && !recoverCreationJob(tx, row, now)) return { kind: 'retry' }
       if (row.attemptCount >= row.maxAttempts) {
         tx.update(jobs).set({
           status: 'failed',

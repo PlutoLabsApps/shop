@@ -187,6 +187,7 @@ export function isCheckoutEnabled(): boolean {
 export function requireCheckoutConfig(): CheckoutConfig {
   required('TERMS_VERSION')
   required('PRIVACY_VERSION')
+  required('SHIPPING_RATES_JSON')
   const pricing = getPricingConfig()
   for (const country of pricing.countries) {
     if (!pricing.homeCarrierIds[country]) throw new ConfigurationError('PACKETA_HOME_CARRIER_IDS_JSON')

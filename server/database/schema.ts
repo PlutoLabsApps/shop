@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm'
+import { relations, sql } from 'drizzle-orm'
 import {
   index,
   integer,
@@ -148,7 +148,12 @@ export const orderEvents = sqliteTable('order_events', {
   eventType: text('event_type').notNull(),
   dataJson: json('data_json'),
   createdAt,
-}, (table) => [index('order_events_order_created_idx').on(table.orderId, table.createdAt)])
+}, (table) => [
+  index('order_events_order_created_idx').on(table.orderId, table.createdAt),
+  uniqueIndex('order_events_job_dedupe_unique')
+    .on(table.orderId, table.eventType, sql`json_extract(${table.dataJson}, '$.jobId')`)
+    .where(sql`json_extract(${table.dataJson}, '$.jobId') IS NOT NULL`),
+])
 
 export const orderNotes = sqliteTable('order_notes', {
   id,
