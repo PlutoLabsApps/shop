@@ -730,8 +730,8 @@ type ReconcilePacketRequest =
 
 Both outcomes require admin session, CSRF and Origin checks, the current order `version`, order status `processing`, shipment status `error`, `safeError: 'reconciliation_required'`, no stored packet ID, and no running creation job. `packetaPacketId` must contain the documented unsigned numeric ID as a string, `barcode` must be its valid Z-prefixed barcode, and `verificationNote` records where the admin checked the unique shop order number without including credentials or upstream response payloads. Identifier uniqueness conflicts and stale versions return 409.
 
-- **Found:** in one transaction, mark the unknown creation job `done` with `result_code: 'reconciled_externally'`, clear its lease and `last_safe_error`, store the packet ID, barcode, and optional courier number, set shipment status `created`, clear `safeError`, increment order and shipment versions, and append `packeta_reconciliation_found` with admin identity, identifiers, note, and server timestamp. Queue a `sync-packet` job for the attached packet. If home delivery lacks a courier number, that job obtains it through the documented carrier operation before label retrieval. The order remains `processing` until physical handover. This path never calls or queues `createPacket`.
-- **Not found:** in one transaction, mark the unknown creation job `failed` with `result_code: 'reconciled_not_found'`, clear its lease and `last_safe_error`, increment `shipments.creation_attempt`, set shipment status `not_created`, clear `safeError`, increment order and shipment versions, and append `packeta_reconciliation_not_found` with admin identity, note, and server timestamp. The order remains `processing`. No creation job is left active, so the versioned `create-packet` action is immediately eligible to queue a new job using the incremented attempt. The previous attempt cannot write its result because jobs carry and verify the attempt number.
+- **Found:** in one transaction, mark the unknown creation job `done` with `result_code: 'reconciled_externally'` and `dispatch_state: 'committed'`, clear its lease and `last_safe_error`, store the packet ID, barcode, and optional courier number, set shipment status `created`, clear `safeError`, increment order and shipment versions, and append `packeta_reconciliation_found` with admin identity, identifiers, note, and server timestamp. Queue a `sync-packet` job for the attached packet. If home delivery lacks a courier number, that job obtains it through the documented carrier operation before label retrieval. The order remains `processing` until physical handover. This path never calls or queues `createPacket`.
+- **Not found:** in one transaction, mark the unknown creation job `failed` with `result_code: 'reconciled_not_found'`, retain its `possibly_dispatched` marker as audit history, clear its lease and `last_safe_error`, increment `shipments.creation_attempt`, set shipment status `not_created`, clear `safeError`, increment order and shipment versions, and append `packeta_reconciliation_not_found` with admin identity, note, and server timestamp. The order remains `processing`. No creation job is left active, so the versioned `create-packet` action is immediately eligible to queue a new `not_dispatched` job using the incremented attempt. The previous attempt cannot write its result because jobs carry and verify the attempt number.
 
 Both responses return the updated `AdminOrderDetail`. Every reconciliation is versioned and audited, and only the not-found path makes packet creation eligible again.
 
@@ -790,7 +790,7 @@ Invoice number format is `INV-YYYY-NNNNNN`. PDF and HTML render the same databas
 - `admin_sessions`: `id_hash`, `email`, `name`, `csrf_context_hash`, `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`.
 - `emails`: `id`, `order_id`, `type`, `locale`, `to_email`, `from_email`, `subject`, `text_body`, `html_body`, `status` (`queued`, `sending`, `sent`, `failed`), `attempt_count`, `provider_message_id`, `safe_error`, `next_attempt_at`, `sent_at`, `manual_resend`, `created_at`, `updated_at`.
 - `email_attempts`: `id`, `email_id`, `attempt_number`, `started_at`, `finished_at`, `status`, `safe_error`, `provider_message_id`.
-- `jobs`: `id`, `type`, `dedupe_key` unique, `payload_json`, `status` (`queued`, `running`, `done`, `failed`), `result_code`, `attempt_count`, `max_attempts`, `run_at`, `locked_at`, `locked_by`, `last_safe_error`, `created_at`, `updated_at`.
+- `jobs`: `id`, `type`, `dedupe_key` unique, `payload_json`, `status` (`queued`, `running`, `done`, `failed`), `result_code`, `dispatch_state` (`not_dispatched`, `possibly_dispatched`, `committed`), `dispatch_marked_at`, `attempt_count`, `max_attempts`, `run_at`, `locked_at`, `locked_by`, `last_safe_error`, `created_at`, `updated_at`. Every `create_packet` job starts as `not_dispatched` with a null marker timestamp; other job types use null dispatch fields. The marker and timestamp are updated only in the transactional worker protocol below.
 - `rate_limits`: `key_hash`, `bucket_started_at`, `count`, `expires_at`; composite primary key on key hash and bucket start. Keys are keyed hashes of route class, trusted IP, and optional normalized recovery identity, never raw IPs or email addresses.
 
 Job payloads reference entity IDs rather than duplicating credentials or large PDF bodies. Email bodies do contain the management URL needed for delivery and are visible only through authorized admin preview. Operational logs use email ID and order ID, not message bodies.
@@ -822,15 +822,70 @@ Every transition checks the current version and records one order event. Automat
 
 Shipment statuses are `not_created`, `pending`, `created`, `submitted`, `ready_for_pickup`, `out_for_delivery`, `delivered`, `returning`, `returned`, `cancelled`, and `error`. Mapping uses Packeta numeric code and `codeText`, not localized free text. Unknown statuses preserve the raw safe status in admin and leave the last known customer state intact.
 
-Packet creation has at most one active durable job per order and uses the dedupe key `create_packet:{orderId}:{creationAttempt}`. The worker locks the job and shipment, verifies that the job attempt still equals `shipments.creation_attempt`, rechecks for an existing packet ID, validates packet attributes when appropriate, and calls `createPacket` only when none exists. It verifies the attempt again before writing any result, so a superseded worker cannot overwrite reconciliation.
+Packet creation has at most one active durable job per order and uses the dedupe key `create_packet:{orderId}:{creationAttempt}`. Shipment creation transitions are `not_created -> pending` when a job is queued, `pending -> created` only when upstream identifiers are committed, `pending -> error` with `reconciliation_required` after any uncertain dispatch, `error -> created` for found reconciliation, and `error -> not_created` with an incremented attempt for not-found reconciliation. A job that never reaches its dispatch marker leaves the shipment `pending` and may be requeued; it never calls Packeta.
 
-A timeout after sending is an unknown outcome: the worker marks the job `failed` with `last_safe_error: 'reconciliation_required'`, sets the shipment to `error` with the same safe error code, and releases its lease. It does not blindly create another packet. Staff check the unique shop order number in Packeta and submit the versioned `reconcile-packet` action. The found outcome attaches identifiers and resumes tracking without `createPacket`; the not-found outcome increments the attempt and makes `create-packet` eligible as defined in the admin contract.
+The worker uses this required protocol. `transaction` means `BEGIN IMMEDIATE`, and every assertion failure aborts that transaction:
+
+```ts
+async function runCreatePacket(job, workerId) {
+  // Claim and attribute validation finish before this point.
+  await transaction(() => {
+    assert(job.status === 'running' && job.lockedBy === workerId)
+    assert(job.creationAttempt === shipment.creationAttempt)
+    assert(job.dispatchState === 'not_dispatched')
+    assert(shipment.packetaPacketId === null)
+    job.dispatchState = 'possibly_dispatched'
+    job.dispatchMarkedAt = now()
+    shipment.status = 'pending'
+    appendSystemEvent('packeta_dispatch_marked', { jobId: job.id })
+    persist(job, shipment)
+  }) // The marker must commit before any createPacket call.
+
+  let packet
+  try {
+    packet = await packeta.createPacket(validatedAttributes)
+  } catch (error) {
+    await bestEffortMarkReconciliationRequired(job, error)
+    return
+  }
+
+  try {
+    await transaction(() => {
+      assert(job.creationAttempt === shipment.creationAttempt)
+      assert(job.dispatchState === 'possibly_dispatched')
+      assert(shipment.packetaPacketId === null)
+      shipment.packetaPacketId = packet.id
+      shipment.barcode = packet.barcode
+      shipment.status = 'created'
+      job.dispatchState = 'committed'
+      job.status = 'done'
+      job.resultCode = 'created'
+      clearJobLeaseAndError(job)
+      appendSystemEvent('packeta_packet_created', { jobId: job.id, packetId: packet.id })
+      persist(job, shipment)
+    })
+  } catch (error) {
+    // Packeta accepted, but the local ID commit did not complete.
+    await bestEffortMarkReconciliationRequired(job, error)
+  }
+}
+```
+
+If the pre-dispatch transaction fails, no upstream call has begun. The worker may retry only while the persisted marker remains `not_dispatched`; if the local error cannot be written, expired-lease recovery applies. After the marker commits, every upstream exception, process crash, or local result-write failure is treated as uncertain. `bestEffortMarkReconciliationRequired` uses one transaction to verify the attempt and absent packet ID, mark the job `failed` with `last_safe_error: 'reconciliation_required'`, release its lease, set the shipment to `error` with the same code, and append a deduplicated system audit event. If that write also fails, expired-lease recovery performs the same transition. No catch path requeues a marked job.
+
+Expired-lease recovery handles `create_packet` separately from all other jobs in one transaction per job:
+
+- `not_dispatched` proves the upstream call never began. Requeue the same job and attempt, clear its lease, retain shipment `pending`, and leave the marker timestamp null.
+- `possibly_dispatched` with no committed packet ID means acceptance and outcome are unknown. Mark the job `failed` with `reconciliation_required`, clear its lease, set shipment `error` with that code, and append the deduplicated system audit event. Never requeue it.
+- `committed` with a stored packet ID is finalized as `done` and shipment `created` if a crash interrupted only lease cleanup. A marker other than `not_dispatched` with no packet ID is an invariant failure and enters `reconciliation_required`, never retry.
+
+Staff then check the unique shop order number in Packeta and submit the versioned `reconcile-packet` action. Found reconciliation also sets the recovered job's `dispatch_state` to `committed` while attaching identifiers. Not-found leaves the old marked job unchanged as audit history and creates any subsequent job with `dispatch_state: 'not_dispatched'` for the incremented attempt. This covers both an explicit timeout and a crash or local-write failure after upstream acceptance but before the packet-ID commit.
 
 Polling for active packets runs every 15 minutes with jitter. Feed refresh runs four times daily between 07:00 and 21:00 local time at off-hour minutes, with a seasonal hourly option. A feed is stale after 24 hours. Existing cached points may be quoted with a warning until 72 hours; after that, new pickup orders return `delivery_unavailable`. Home delivery uses the configured enabled carrier snapshot and is validated again when creating a packet.
 
 ### Jobs and retries
 
-- The worker claims jobs with a database transaction and lease, not an in-memory queue. A process restart requeues expired leases.
+- The worker claims jobs with a database transaction and lease, not an in-memory queue. A process restart requeues expired leases for ordinary jobs, but `create_packet` follows the dispatch-state recovery protocol above: only `not_dispatched` creation jobs requeue, while every potentially dispatched creation job enters `reconciliation_required`.
 - SMTP and safe read-only Packeta calls retry with exponential delays of approximately 1, 5, 15, and 60 minutes, capped at eight attempts. Jitter prevents synchronized retries.
 - Packet creation follows the reconciliation rule above. Invoice creation is idempotent by unique order ID and invoice number allocation is transactional. The invoice job generates the PDF before atomically marking the artifact ready and queueing `payment_received`; that email attaches the generated PDF rather than racing its creation.
 - Permanent configuration or validation errors become `failed` immediately and surface in admin. Jobs never log request bodies, authorization headers, cookies, message bodies, or credentials.
@@ -998,8 +1053,11 @@ No test files are introduced because the repository has no test suite. Verificat
 - Verify the placeholder takes no card data and leaves the order awaiting payment. Record manual payment, receive localized email, open the customer printable invoice, open the separate admin printable invoice through its `htmlUrl`, and download a valid Czech-character PDF. Confirm customer cookies cannot open the admin HTML route, admin cookies cannot open the customer HTML route, and unauthenticated admin HTML requests redirect to admin login.
 - Open the management link, verify token removal and cookie access, and confirm order number alone, another order's cookie, revoked links, and logged-out sessions cannot read order or invoice data.
 - In admin, reject a non-allowlisted Google account and incorrect audience. With an authorized account, filter orders without search, mark paid, create a Packeta packet, retrieve status and label, mark shipped, resend email, and observe every audit event.
-- Simulate SMTP and Packeta read failures. Verify durable retry, admin-visible failure, no order rollback, and no duplicate email or packet. Simulate a packet-creation timeout, then verify the found reconciliation attaches identifiers, audits the action, and resumes tracking without another `createPacket` call. Separately verify not-found reconciliation increments the attempt, leaves no active old job, permits exactly one retry from `processing`, and prevents the stale attempt from writing results.
-- Stop and restart Node during queued work. Verify orders persist and jobs recover without duplication.
+- Simulate SMTP and Packeta read failures. Verify durable retry, admin-visible failure, no order rollback, and no duplicate email or packet. Simulate an explicit packet-creation timeout and verify it persists `possibly_dispatched` and enters reconciliation without retrying.
+- Using an authorized Packeta test double, crash Node after upstream acceptance but before the local packet-ID commit. Restart and verify the persisted marker makes expired-lease recovery choose `reconciliation_required`, no second `createPacket` call occurs, and found reconciliation attaches the accepted identifiers, sets the recovered job `committed`, audits the action, and resumes tracking.
+- Force a local database-write failure after upstream acceptance but before the packet-ID commit. Verify best-effort or expired-lease recovery again prevents requeue and requires reconciliation, then attach those accepted identifiers through found reconciliation without another upstream creation.
+- For a separate uncertain dispatch where the authorized Packeta check confirms no packet exists, reconcile as not-found. Verify the old marked job remains audit history, the attempt increments, exactly one new `not_dispatched` job is eligible from `processing`, and the stale attempt cannot write results.
+- Stop and restart Node during queued work. Verify orders persist and ordinary jobs recover without duplication. For packet creation, restart before the dispatch marker and verify safe requeue, then restart after the marker and verify reconciliation instead of requeue.
 - Recover a lost management link, verify the generic response and new email, and confirm every earlier token row is revoked and every earlier generation fails both exchange and cookie access while the new generation works. Repeat through admin revocation and verify that no new email token can be minted with an old generation during concurrent revocation.
 - Open the static preview and verify browsing works while quote, order, tracking, invoice, and admin actions clearly report server-only availability.
 
