@@ -13,10 +13,16 @@ import air15M2FibreMaskUrl from './fibres/air-15-m2.bin?url';
 import neo2026FibreMaskUrl from './fibres/neo-2026.bin?url';
 import pro14M1ProFibreMaskUrl from './fibres/pro-14-m1-pro.bin?url';
 import pro16M1ProFibreMaskUrl from './fibres/pro-16-m1-pro.bin?url';
+import { viewerMessages as localizedViewerMessages } from '../i18n';
 
 const params = new URLSearchParams(location.search);
 const captureMode = params.has('capture') || params.has('t');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let viewerMessages = localizedViewerMessages.en;
+
+function viewerText(template, values = {}) {
+  return Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, String(value)), template);
+}
 const stage = document.getElementById('stage');
 const viewerRoot = document.getElementById('viewer');
 const loading = document.getElementById('loading');
@@ -32,7 +38,8 @@ const hintText = document.getElementById('interaction-hint');
 const materialSettingsButton = document.getElementById('material-settings');
 const materialPanel = document.getElementById('material-panel');
 const closeMaterialButton = document.getElementById('close-material');
-const colourButtons = [...document.querySelectorAll('[data-alcantara-colour]')];
+const colourGroup = document.getElementById('alcantara-colour-options');
+const colourButtons = () => [...colourGroup.querySelectorAll('[data-alcantara-colour]')];
 const macbookColourSection = document.getElementById('macbook-colour-section');
 const macbookColourOptions = document.getElementById('macbook-colour-options');
 const macbookColourValue = document.getElementById('macbook-colour-value');
@@ -193,16 +200,25 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 } catch {
-  showFailure('This browser could not start the 3D view. The cleaned product photograph is shown instead.');
+  showFailure('webglError');
+  window.__viewer = {
+    setLocale: (messages) => {
+      viewerMessages = messages;
+      showFailure('webglError');
+    },
+    setReducedMotion: (reduced) => {
+      reducedMotion = Boolean(reduced);
+    },
+  };
 }
 
 if (renderer) bootViewer(renderer);
 
-function showFailure(message) {
+function showFailure(messageKey) {
   loading.classList.remove('done');
   loading.classList.add('failed');
-  loadingTitle.textContent = '3D view unavailable';
-  loadingDetail.textContent = message;
+  loadingTitle.textContent = viewerMessages.viewUnavailable;
+  loadingDetail.textContent = viewerMessages[messageKey] || viewerMessages.webglError;
   document.getElementById('progress').hidden = true;
 }
 
@@ -219,7 +235,7 @@ function bootViewer(rendererInstance) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.domElement.setAttribute('aria-label', '3D Sololit panel. Drag to orbit, scroll to zoom, or click the board to separate and assemble its two layers.');
+  renderer.domElement.setAttribute('aria-label', viewerMessages.canvasLabel);
   renderer.domElement.setAttribute('role', 'img');
   renderer.domElement.tabIndex = 0;
   stage.appendChild(renderer.domElement);
@@ -415,14 +431,14 @@ function bootViewer(rendererInstance) {
   }
 
   function updateStatus() {
-    if (applicationTransition) statusLabel.textContent = applicationTransition.destination ? 'Applying Alcantara' : 'Removing Alcantara';
-    else if (appliedBusy && applicationIntent !== null) statusLabel.textContent = applicationIntent ? 'Applying Alcantara' : 'Removing Alcantara';
-    else if (appliedBusy && stageIntent === 'separated') statusLabel.textContent = 'Separating layers';
-    else if (appliedBusy && stageIntent === 'assembled') statusLabel.textContent = 'Assembling layers';
-    else if (rotating) statusLabel.textContent = 'Auto rotation';
-    else if (appliedToMacBook) statusLabel.textContent = 'Alcantara applied';
-    else if (separated) statusLabel.textContent = 'Layers separated';
-    else statusLabel.textContent = currentView ? VIEWS[currentView].label : 'Free orbit';
+    if (applicationTransition) statusLabel.textContent = applicationTransition.destination ? viewerMessages.applying : viewerMessages.removing;
+    else if (appliedBusy && applicationIntent !== null) statusLabel.textContent = applicationIntent ? viewerMessages.applying : viewerMessages.removing;
+    else if (appliedBusy && stageIntent === 'separated') statusLabel.textContent = viewerMessages.separating;
+    else if (appliedBusy && stageIntent === 'assembled') statusLabel.textContent = viewerMessages.assembling;
+    else if (rotating) statusLabel.textContent = viewerMessages.autoRotation;
+    else if (appliedToMacBook) statusLabel.textContent = viewerMessages.applied;
+    else if (separated) statusLabel.textContent = viewerMessages.layersSeparated;
+    else statusLabel.textContent = currentView ? VIEWS[currentView].label : viewerMessages.freeOrbit;
   }
 
   function updateActiveView(name) {
@@ -435,12 +451,12 @@ function bootViewer(rendererInstance) {
   }
 
   function setRotating(value, renderNow = true) {
-    rotating = value;
-    controls.autoRotate = value && !captureMode;
-    rotateButton.setAttribute('aria-pressed', String(value));
-    rotateButton.setAttribute('aria-label', value ? 'Stop auto rotation' : 'Start auto rotation');
-    rotateButton.title = value ? 'Stop auto rotation' : 'Auto rotate';
-    if (value) {
+    rotating = Boolean(value) && !reducedMotion;
+    controls.autoRotate = rotating && !captureMode;
+    rotateButton.setAttribute('aria-pressed', String(rotating));
+    rotateButton.setAttribute('aria-label', rotating ? viewerMessages.rotateStop : viewerMessages.rotateStart);
+    rotateButton.title = rotating ? viewerMessages.rotateStop : viewerMessages.rotateTitle;
+    if (rotating) {
       transition = null;
       updateActiveView(null);
     }
@@ -570,8 +586,8 @@ function bootViewer(rendererInstance) {
 
   function syncMaterialControls() {
     const selectedColour = ALCANTARA_COLOURS[materialState.alcantaraColor] || ALCANTARA_COLOURS.silver;
-    document.getElementById('colour-value').textContent = selectedColour.label;
-    colourButtons.forEach((button) => {
+    document.getElementById('colour-value').textContent = viewerMessages.colours[materialState.alcantaraColor] || selectedColour.label;
+    colourButtons().forEach((button) => {
       const selected = button.dataset.alcantaraColour === materialState.alcantaraColor;
       button.setAttribute('aria-checked', String(selected));
       button.tabIndex = selected ? 0 : -1;
@@ -579,7 +595,7 @@ function bootViewer(rendererInstance) {
     document.getElementById('depth-enabled').checked = materialState.depthEnabled;
     document.getElementById('depth-strength').value = String(materialState.depthMicrometers);
     document.getElementById('depth-strength').disabled = !materialState.depthEnabled;
-    document.getElementById('depth-value').textContent = materialState.depthEnabled ? `${materialState.depthMicrometers} µm` : 'Off';
+    document.getElementById('depth-value').textContent = materialState.depthEnabled ? `${materialState.depthMicrometers} µm` : viewerMessages.off;
     document.getElementById('fibres-visible').checked = materialState.fibresVisible;
     document.getElementById('fibre-shadows').checked = materialState.fibreShadows;
     document.getElementById('fibre-width').value = String(materialState.fibreWidth);
@@ -588,7 +604,7 @@ function bootViewer(rendererInstance) {
     document.getElementById('fibre-length-value').textContent = `${materialState.fibreLength}%`;
     document.getElementById('fibre-count').value = String(materialState.fibreCountPercent);
     const displayedCount = fibreCount ? activeFibreCount() : Math.round(FIBRE_CAPACITY * materialState.fibreCountPercent / 100);
-    document.getElementById('fibre-count-value').textContent = displayedCount.toLocaleString('en-US');
+    document.getElementById('fibre-count-value').textContent = displayedCount.toLocaleString(viewerMessages.locale);
     document.getElementById('brush-radius').value = String(materialState.brushRadiusMm);
     document.getElementById('brush-radius-value').textContent = `${materialState.brushRadiusMm.toFixed(1)} mm`;
     document.getElementById('darkening-intensity').value = String(materialState.darkeningIntensity);
@@ -716,8 +732,8 @@ function bootViewer(rendererInstance) {
     lastFibrePoint = null;
     if (!separated) resetFibres();
     if (hintText) hintText.textContent = separated
-      ? 'Move over the Alcantara to bend its fibres  ·  Drag to orbit'
-      : 'Drag to orbit  ·  Click board to separate  ·  Scroll to zoom';
+      ? viewerMessages.hintSeparated
+      : viewerMessages.hintAssembled;
     const destination = separated ? 1 : 0;
     const distance = Math.abs(destination - layerProgress);
     layerTransition?.resolve?.(false);
@@ -793,7 +809,7 @@ function bootViewer(rendererInstance) {
     setRotating(false, false);
     currentView = null;
     updateActiveView(null);
-    statusLabel.textContent = 'Alcantara microfibres';
+    statusLabel.textContent = viewerMessages.microfibres;
     setMacroLighting(true, target);
     const end = target.clone().add(cameraDirection.normalize().multiplyScalar(0.85));
     if (immediate || captureMode || reducedMotion) {
@@ -1812,7 +1828,7 @@ function bootViewer(rendererInstance) {
   function syncMacbookFinishControls() {
     const finish = selectedMacbookFinishes.get(activeLayoutKey);
     macbookColourSection.hidden = false;
-    macbookColourValue.textContent = MACBOOK_FINISHES[finish].label;
+    macbookColourValue.textContent = viewerMessages.finishes[finish] || MACBOOK_FINISHES[finish].label;
     macbookColourOptions.setAttribute('aria-busy', String(appliedBusy && appliedToMacBook));
     macbookFinishButtons.forEach((button) => {
       const selected = button.dataset.macbookFinish === finish;
@@ -1836,13 +1852,18 @@ function bootViewer(rendererInstance) {
       button.type = 'button';
       button.setAttribute('role', 'radio');
       button.dataset.macbookFinish = finish;
-      button.setAttribute('aria-label', `${preset.label} MacBook enclosure`);
-      button.title = preset.label;
+      const localizedLabel = viewerMessages.finishes[finish] || preset.label;
+      button.setAttribute('aria-label', localizedLabel);
+      button.title = localizedLabel;
       const swatch = document.createElement('span');
       swatch.className = 'colour-swatch';
       swatch.style.setProperty('--swatch', preset.swatch);
       swatch.setAttribute('aria-hidden', 'true');
-      button.appendChild(swatch);
+      const check = document.createElement('span');
+      check.className = 'colour-option-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = '✓';
+      button.append(swatch, check);
       button.addEventListener('click', () => {
         setMacbookFinish(finish).catch(() => {});
       });
@@ -1877,13 +1898,13 @@ function bootViewer(rendererInstance) {
     layoutSelect.disabled = !layoutsReady || appliedBusy;
     controls.enabled = !appliedBusy;
     viewButtons.forEach((button) => { button.disabled = appliedBusy; });
-    rotateButton.disabled = appliedBusy;
+    rotateButton.disabled = appliedBusy || reducedMotion;
     document.getElementById('reset').disabled = appliedBusy;
     document.getElementById('material-note').textContent = appliedToMacBook
-      ? '0.4 mm Alcantara only · no release paper · no Sololit'
-      : '3 mm Sololit · 0.4 mm Alcantara · 0.15 mm paper';
+      ? viewerMessages.materialApplied
+      : viewerMessages.materialStandalone;
     if (appliedToMacBook) {
-      hintText.textContent = 'Move over the Alcantara to draw  ·  Drag to orbit  ·  Scroll to zoom';
+      hintText.textContent = viewerMessages.hintApplied;
     }
     syncMacbookFinishControls();
     updateStatus();
@@ -1905,12 +1926,12 @@ function bootViewer(rendererInstance) {
     const key = activeLayoutKey;
     const record = panelCache.get(key);
     if (destination) {
-      layoutStatus.textContent = 'Preparing the matching MacBook…';
+      layoutStatus.textContent = viewerMessages.preparing;
       try {
         // Load before changing the visible scene, so a failed transfer never
         // strands the user between the two modes.
         const model = await loadMacbook(key);
-        if (layerProgress < 0.9999) layoutStatus.textContent = 'Separating the layers first…';
+        if (layerProgress < 0.9999) layoutStatus.textContent = viewerMessages.separatingFirst;
         await setSeparated(true, instant, false);
         appliedToMacBook = true;
         // In the animated path this detaches the exact source group in place.
@@ -1941,7 +1962,7 @@ function bootViewer(rendererInstance) {
         updateProductDefinition(boardOutline);
         updateStudioGround();
         applyMaterialSettings(false);
-        layoutStatus.textContent = 'The MacBook model could not be loaded. Please try again.';
+        layoutStatus.textContent = viewerMessages.modelError;
       }
     } else {
       // Removal always clears the drawing, while preserving the identical
@@ -1970,10 +1991,10 @@ function bootViewer(rendererInstance) {
         separated = true;
         layerProgress = 1;
         applyLayerSeparation(1);
-        hintText.textContent = 'Move over the Alcantara to bend its fibres  ·  Drag to orbit';
+        hintText.textContent = viewerMessages.hintSeparated;
         goToView('home', instant);
       } else {
-        hintText.textContent = 'Drag to orbit  ·  Click board to separate  ·  Scroll to zoom';
+        hintText.textContent = viewerMessages.hintAssembled;
         const assembling = setSeparated(false, instant, false, 0);
         goToView('home', instant);
         await assembling;
@@ -2061,7 +2082,7 @@ function bootViewer(rendererInstance) {
       syncMacbookFinishControls();
       return true;
     } catch {
-      macbookColourStatus.textContent = `${MACBOOK_FINISHES[finish].label} could not be applied. The previous colour is still active.`;
+      macbookColourStatus.textContent = viewerText(viewerMessages.finishError, { label: viewerMessages.finishes[finish] || MACBOOK_FINISHES[finish].label });
       return false;
     }
   }
@@ -2069,9 +2090,11 @@ function bootViewer(rendererInstance) {
   function syncLayoutControls() {
     const config = MACBOOK_LAYOUTS[activeLayoutKey];
     layoutSelect.value = activeLayoutKey;
-    layoutDimensions.textContent = appliedToMacBook
-      ? `${config.outline.width.toFixed(1)} × ${config.outline.height.toFixed(1)} mm · 0.4 mm Alcantara only`
-      : `${config.outline.width.toFixed(1)} × ${config.outline.height.toFixed(1)} mm · 3.55 mm total`;
+    const dimensions = `${config.outline.width.toFixed(1)} × ${config.outline.height.toFixed(1)} mm`;
+    layoutDimensions.textContent = viewerText(
+      appliedToMacBook ? viewerMessages.dimensionsApplied : viewerMessages.dimensionsStandalone,
+      { dimensions },
+    );
     renderMacbookFinishOptions();
   }
 
@@ -2101,7 +2124,7 @@ function bootViewer(rendererInstance) {
     if (!MACBOOK_LAYOUTS[key]) throw new RangeError(`Unknown MacBook layout: ${key}`);
     const record = panelCache.get(key);
     if (!record) {
-      layoutStatus.textContent = 'The instant-switch layout cache is still being prepared.';
+      layoutStatus.textContent = viewerMessages.layoutCache;
       return false;
     }
     if (key === activeLayoutKey) {
@@ -2117,7 +2140,7 @@ function bootViewer(rendererInstance) {
     const targetFinish = selectedMacbookFinishes.get(key);
     if (appliedToMacBook) {
       appliedBusy = true;
-      layoutStatus.textContent = `Preparing ${MACBOOK_LAYOUTS[key].label}…`;
+      layoutStatus.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS[key].label });
       syncModeControls();
     }
     try {
@@ -2148,7 +2171,7 @@ function bootViewer(rendererInstance) {
       lastLayoutSwitchMs = performance.now() - switchStarted;
       return true;
     } catch {
-      layoutStatus.textContent = 'The matching MacBook could not be loaded. Please try again.';
+      layoutStatus.textContent = viewerMessages.layoutError;
       return false;
     } finally {
       if (appliedToMacBook) {
@@ -2173,7 +2196,7 @@ function bootViewer(rendererInstance) {
 
   manager.onLoad = async () => {
     if (failed) return;
-    loadingTitle.textContent = 'Preparing the product';
+    loadingTitle.textContent = viewerMessages.preparingProduct;
     layoutTextureCache.set('air-13-m2', { sololitInnerTexture, sololitLaserHeightTexture });
     const keys = Object.keys(MACBOOK_LAYOUTS);
     // Start every small mask and texture request immediately, but do not hold
@@ -2185,7 +2208,7 @@ function bootViewer(rendererInstance) {
     window.__MACBOOKS_READY__ = false;
     const warmupTarget = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true });
     try {
-      loadingDetail.textContent = `Building ${MACBOOK_LAYOUTS['air-13-m2'].label}.`;
+      loadingDetail.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS['air-13-m2'].label });
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const fibreMask = await fibreMaskPromises.get('air-13-m2');
       buildLayoutPanel('air-13-m2', await texturePromises.get('air-13-m2'), fibreMask);
@@ -2193,7 +2216,7 @@ function bootViewer(rendererInstance) {
     } catch {
       warmupTarget.dispose();
       failed = true;
-      showFailure('The product could not be prepared. Please reload to try again.');
+      showFailure('webglError');
       return;
     }
 
@@ -2221,7 +2244,7 @@ function bootViewer(rendererInstance) {
     // live state before yielding back to the user.
     try {
       for (const key of keys.slice(1)) {
-        layoutStatus.textContent = `Preparing ${MACBOOK_LAYOUTS[key].label} for instant switching…`;
+        layoutStatus.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS[key].label });
         const textures = await texturePromises.get(key);
         const fibreMask = await fibreMaskPromises.get(key);
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -2246,7 +2269,7 @@ function bootViewer(rendererInstance) {
         camera.position.copy(snapshot.cameraPosition);
         controls.target.copy(snapshot.controlTarget);
         controls.update();
-        controls.autoRotate = snapshot.autoRotate;
+        controls.autoRotate = snapshot.autoRotate && !reducedMotion;
         setMacroLighting(snapshot.macro, snapshot.macro ? snapshot.controlTarget : TARGET);
         brushedFibres = snapshot.brushedFibres;
         fibreInteractionDirty = snapshot.fibreInteractionDirty;
@@ -2262,7 +2285,7 @@ function bootViewer(rendererInstance) {
     } catch {
       warmupTarget.dispose();
       failed = true;
-      layoutStatus.textContent = 'An alternate layout could not be prepared. Please reload to try again.';
+      layoutStatus.textContent = viewerMessages.alternateLayoutError;
       return;
     }
 
@@ -2281,7 +2304,7 @@ function bootViewer(rendererInstance) {
   };
   manager.onError = () => {
     failed = true;
-    showFailure('A surface texture could not be loaded. The cleaned product photograph is shown instead.');
+    showFailure('textureError');
   };
 
   frontTexture = textureLoader.load('/textures/front.webp');
@@ -2319,24 +2342,29 @@ function bootViewer(rendererInstance) {
   fibreButton.addEventListener('click', () => focusFibres());
   materialSettingsButton.addEventListener('click', () => setMaterialPanel(materialPanel.hidden));
   closeMaterialButton.addEventListener('click', () => setMaterialPanel(false, true));
-  colourButtons.forEach((button, index) => {
-    button.addEventListener('click', () => {
-      materialState.alcantaraColor = button.dataset.alcantaraColour;
-      applyMaterialSettings();
-      syncMaterialControls();
-      window.dispatchEvent(new CustomEvent('alcantara-colour-change', { detail: materialState.alcantaraColor }));
-    });
-    button.addEventListener('keydown', (event) => {
-      let next = null;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % colourButtons.length;
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + colourButtons.length) % colourButtons.length;
-      if (event.key === 'Home') next = 0;
-      if (event.key === 'End') next = colourButtons.length - 1;
-      if (next === null) return;
-      event.preventDefault();
-      colourButtons[next].focus();
-      colourButtons[next].click();
-    });
+  colourGroup.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-alcantara-colour]');
+    if (!button || !colourGroup.contains(button) || button.disabled) return;
+    materialState.alcantaraColor = button.dataset.alcantaraColour;
+    applyMaterialSettings();
+    syncMaterialControls();
+    window.dispatchEvent(new CustomEvent('alcantara-colour-change', { detail: materialState.alcantaraColor }));
+  });
+  colourGroup.addEventListener('keydown', (event) => {
+    const button = event.target.closest('button[data-alcantara-colour]');
+    if (!button || !colourGroup.contains(button)) return;
+    const buttons = colourButtons();
+    const index = buttons.indexOf(button);
+    if (index < 0) return;
+    let next = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % buttons.length;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = buttons.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    buttons[next].focus();
+    buttons[next].click();
   });
   document.getElementById('depth-enabled').addEventListener('change', (event) => {
     materialState.depthEnabled = event.target.checked;
@@ -2517,7 +2545,7 @@ function bootViewer(rendererInstance) {
   renderer.domElement.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     renderer.setAnimationLoop(null);
-    showFailure('The graphics context was interrupted. Reload to restore the interactive view.');
+    showFailure('contextError');
   });
 
   window.__seek = () => {
@@ -2569,6 +2597,54 @@ function bootViewer(rendererInstance) {
   }
 
   window.__viewer = {
+    setLocale: (messages) => {
+      viewerMessages = {
+        ...messages,
+        colours: { ...messages.colours },
+        finishes: { ...messages.finishes },
+        views: { ...messages.views },
+        models: { ...messages.models },
+      };
+      Object.entries(viewerMessages.models).forEach(([key, label]) => {
+        if (MACBOOK_LAYOUTS[key]) MACBOOK_LAYOUTS[key].label = label;
+      });
+      Object.entries(viewerMessages.views).forEach(([key, label]) => {
+        if (VIEWS[key]) VIEWS[key].label = label;
+      });
+      renderer.domElement.setAttribute('aria-label', viewerMessages.canvasLabel);
+      renderedFinishLayout = null;
+      if (!loading.classList.contains('done')) loadingTitle.textContent = viewerMessages.preparingProduct;
+      syncMaterialControls();
+      syncLayoutControls();
+      syncModeControls();
+      hintText.textContent = appliedToMacBook
+        ? viewerMessages.hintApplied
+        : separated ? viewerMessages.hintSeparated : viewerMessages.hintAssembled;
+      setRotating(rotating, false);
+      if (captureMode) render();
+    },
+    setReducedMotion: (reduced) => {
+      reducedMotion = Boolean(reduced);
+      controls.enableDamping = !captureMode && !reducedMotion;
+      if (reducedMotion) {
+        setRotating(false, false);
+        if (transition) {
+          camera.position.copy(transition.to);
+          if (transition.targetTo) controls.target.copy(transition.targetTo);
+          transition = null;
+        }
+        if (layerTransition) {
+          const pending = layerTransition;
+          layerTransition = null;
+          layerProgress = pending.to;
+          applyLayerSeparation(layerProgress, pending.rotationScale);
+          pending.resolve(true);
+        }
+        controls.update();
+      }
+      syncModeControls();
+      render();
+    },
     setLayout: (key) => setLayout(key),
     setView: (name) => goToView(name, true),
     setSeparated: (value = true) => setSeparated(value, true),
@@ -2984,7 +3060,7 @@ function injectFibreDeformation(shader, correctNormals, parameterUniforms, respo
           -0.64 * normalPileHeight * normalBendSquared * normalPileT
         );
         // The bend is p' = p + d(t). Apply the inverse transpose of its
-        // Jacobian to the normal: n' = n - g(d·n)/(1+g·d).
+        // Jacobian to the normal: n' = n - g dot(d, n) / (1 + g dot(d, n)).
         float normalPileDenominator = max(1.0 + dot(normalPileGradient, normalPileDerivative), 0.12);
         transformedNormal -= normalPileGradient * (dot(normalPileDerivative, transformedNormal) / normalPileDenominator);
         transformedNormal = normalize(transformedNormal);
