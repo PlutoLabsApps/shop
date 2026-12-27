@@ -11,6 +11,7 @@ const pending = ref(false)
 const dialogError = ref<string | null>(null)
 const pageError = ref<string | null>(null)
 const success = ref('')
+const successPending = ref(false)
 const form = reactive({
   paidAt: '',
   paymentReference: '',
@@ -39,7 +40,8 @@ const canCreate = computed(() => props.order.status === 'paid' || (props.order.s
 const canReconcile = computed(() => props.order.status === 'processing' && props.order.shipment.status === 'error' && props.order.shipment.safeError === 'reconciliation_required')
 const canSync = computed(() => ['processing', 'shipped'].includes(props.order.status) && Boolean(props.order.shipment.packetaPacketId) && ['created', 'submitted', 'ready_for_pickup', 'out_for_delivery', 'returning'].includes(props.order.shipment.status))
 const canShip = computed(() => props.order.status === 'processing' && Boolean(props.order.shipment.packetaPacketId) && ['created', 'submitted'].includes(props.order.shipment.status))
-const canCancel = computed(() => ['awaiting_payment', 'paid', 'processing'].includes(props.order.status))
+const cancellationPending = computed(() => props.order.status !== 'cancelled' && props.order.audit.some((event) => event.eventType === 'order_cancellation_requested'))
+const canCancel = computed(() => ['awaiting_payment', 'paid', 'processing'].includes(props.order.status) && !cancellationPending.value)
 const canRefund = computed(() => ['paid', 'processing', 'delivered', 'returned'].includes(props.order.status) && props.order.paymentStatus === 'paid')
 
 function open(action: AdminOrderAction): void {
@@ -50,6 +52,7 @@ function open(action: AdminOrderAction): void {
   dialogError.value = null
   pageError.value = null
   success.value = ''
+  successPending.value = false
   currentAction.value = action
 }
 
@@ -104,7 +107,10 @@ async function confirm(): Promise<void> {
   try {
     const updated = await orderAction(props.order.id, action, props.order.version, payload(action))
     emit('updated', updated)
-    success.value = `${definitions[action].title} completed. Order version is ${updated.version}.`
+    successPending.value = action === 'cancel' && updated.status !== 'cancelled'
+    success.value = successPending.value
+      ? `Cancellation request recorded. Packeta reconciliation is still required before cancellation can complete. Order version is ${updated.version}.`
+      : `${definitions[action].title} completed. Order version is ${updated.version}.`
     currentAction.value = null
   } catch (error) {
     const code = adminErrorCode(error)
@@ -136,7 +142,7 @@ async function confirm(): Promise<void> {
       <button type="button" class="secondary-button danger-button" @click="open('revoke-access')">Revoke customer access</button>
     </div>
     <p v-if="pageError" class="action-error" role="alert">{{ pageError }}</p>
-    <p v-if="success" class="action-success" role="status">{{ success }}</p>
+    <p v-if="success" :class="successPending ? 'action-warning' : 'action-success'" role="status">{{ success }}</p>
 
     <AdminConfirmActionDialog
       v-if="currentAction"
@@ -188,6 +194,7 @@ p{color:var(--muted);font-size:.875rem;line-height:1.6}
 .danger-button{border-color:var(--danger);color:var(--danger)}
 .action-error{padding:.75rem;border-left:3px solid var(--danger);background:var(--danger-surface);color:var(--danger)}
 .action-success{padding:.75rem;border-left:3px solid var(--success);background:var(--success-surface);color:var(--success)}
+.action-warning{padding:.75rem;border-left:3px solid var(--warning);background:var(--warning-surface);color:var(--warning)}
 label{display:grid;gap:.4rem;color:var(--ink);font-size:.875rem}
 input,select,textarea{width:100%;min-width:0;padding:.65rem;border:1px solid var(--control-border);border-radius:var(--control-radius);background:var(--paper);color:var(--ink);font:inherit;font-size:1rem}
 textarea{resize:vertical}

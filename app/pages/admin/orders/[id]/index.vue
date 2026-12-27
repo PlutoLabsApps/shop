@@ -15,6 +15,7 @@ const notice = ref('')
 const noteBody = ref('')
 const notePending = ref(false)
 const resendPending = ref<EmailType | null>(null)
+const cancellationPending = computed(() => order.value?.status !== 'cancelled' && Boolean(order.value?.audit.some((event) => event.eventType === 'order_cancellation_requested')))
 
 async function load(): Promise<void> {
   loading.value = true
@@ -92,6 +93,7 @@ onMounted(async () => {
         </div>
         <span v-if="order" class="order-status">{{ order.status.replaceAll('_', ' ') }} / {{ order.paymentStatus }}</span>
       </div>
+      <p v-if="cancellationPending" class="status-warning" role="status">Cancellation requested. Packeta reconciliation is still required before the order can be cancelled.</p>
       <p v-if="loading" role="status">Loading the latest order detail…</p>
       <p v-if="error" class="admin-error" role="alert">The request failed ({{ error }}). Review the latest order state before retrying.</p>
       <p v-if="notice" class="admin-notice" role="status">{{ notice }}</p>

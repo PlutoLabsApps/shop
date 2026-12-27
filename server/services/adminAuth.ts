@@ -274,9 +274,10 @@ export async function requireAdmin(event: H3Event): Promise<AdminContext> {
       isNull(adminSessions.revokedAt),
     )).get()
     if (!row || row.createdAt !== payload.issuedAt || row.absoluteExpiresAt !== payload.absoluteExpiresAt ||
-        row.absoluteExpiresAt <= now || row.idleExpiresAt <= now || !adminEmailAllowlist().has(row.email)) {
+        row.absoluteExpiresAt <= now || row.idleExpiresAt <= now) {
       throw new AdminAuthError()
     }
+    if (!adminEmailAllowlist().has(row.email)) throw new AdminAuthError('admin_forbidden', 403)
     const idleExpiresAt = Math.min(row.absoluteExpiresAt, now + ADMIN_IDLE_SECONDS * 1000)
     const updated = tx.update(adminSessions).set({ lastSeenAt: now, idleExpiresAt }).where(and(
       eq(adminSessions.idHash, row.idHash),
