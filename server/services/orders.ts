@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { H3Event } from 'h3'
 import { and, asc, eq } from 'drizzle-orm'
-import { createOrderRequestSchema } from '../../shared/schemas/api'
+import { z } from 'zod'
+import { createOrderRequestSchema, emailTypeSchema } from '../../shared/schemas/api'
 import type {
   CreateOrderRequest,
   CreateOrderResponse,
@@ -95,31 +96,111 @@ function timestamp(value: string | null | undefined, field: string): number | nu
   return parsed
 }
 
-const FORBIDDEN_EVENT_KEYS = new Set([
-  'accesstoken',
-  'authorization',
-  'cookie',
-  'credential',
-  'credentials',
-  'manageurl',
-  'password',
-  'request',
-  'requestbody',
-  'secret',
-  'sessionsecret',
-  'token',
-])
+const auditId = z.string().uuid()
+const auditVersion = z.number().int().positive().max(1_000_000)
+const auditIsoDate = z.string().datetime({ offset: false }).regex(/Z$/)
+const auditText = (max: number) => z.string().trim().min(1).max(max)
+const commonAuditFields = {
+  version: auditVersion.optional(),
+  expectedVersion: auditVersion.optional(),
+  jobId: auditId.optional(),
+}
+const paymentAuditFields = {
+  paidAt: auditIsoDate.optional(),
+  refundedAt: auditIsoDate.optional(),
+  paymentReference: auditText(160).optional(),
+  invoiceId: auditId.optional(),
+  emailId: auditId.optional(),
+}
+const shipmentAuditFields = {
+  shipmentId: auditId.optional(),
+  creationAttempt: z.number().int().positive().max(1_000_000).optional(),
+  occurredAt: auditIsoDate.optional(),
+  externalCode: auditText(128).optional(),
+  status: z.enum([
+    'not_created',
+    'pending',
+    'created',
+    'submitted',
+    'ready_for_pickup',
+    'out_for_delivery',
+    'delivered',
+    'returning',
+    'returned',
+    'cancelled',
+    'error',
+  ]).optional(),
+}
+const strictAuditSchema = <T extends z.ZodRawShape>(fields: T) => z.object({
+  ...commonAuditFields,
+  ...fields,
+}).strict()
+const transitionAuditSchema = strictAuditSchema({
+  reason: auditText(1000).optional(),
+  ...paymentAuditFields,
+  ...shipmentAuditFields,
+})
+const shipmentEventAuditSchema = strictAuditSchema(shipmentAuditFields)
 
-function eventData(data: Record<string, unknown>): string {
-  const inspect = (value: unknown): void => {
-    if (!value || typeof value !== 'object') return
-    for (const [key, nested] of Object.entries(value)) {
-      if (FORBIDDEN_EVENT_KEYS.has(key.toLowerCase())) throw new Error('invalid_order_event_data')
-      inspect(nested)
-    }
-  }
-  inspect(data)
-  const serialized = JSON.stringify(data)
+const ORDER_EVENT_SCHEMAS = {
+  order_created: strictAuditSchema({ jobId: auditId }),
+  payment_received: strictAuditSchema(paymentAuditFields),
+  payment_marked_paid: strictAuditSchema(paymentAuditFields),
+  order_processing: shipmentEventAuditSchema,
+  order_shipped: strictAuditSchema({ ...shipmentAuditFields, shippedAt: auditIsoDate.optional(), emailId: auditId.optional() }),
+  order_delivered: shipmentEventAuditSchema,
+  order_returned: shipmentEventAuditSchema,
+  order_cancellation_requested: strictAuditSchema({ reason: auditText(1000), ...shipmentAuditFields }),
+  order_cancelled: transitionAuditSchema,
+  order_refunded: transitionAuditSchema,
+  order_access_revoked: strictAuditSchema({ tokenVersion: auditVersion.optional() }),
+  order_recovery_requested: strictAuditSchema({ emailId: auditId.optional(), tokenVersion: auditVersion.optional() }),
+  order_note_created: strictAuditSchema({ noteId: auditId }),
+  order_note_added: strictAuditSchema({ noteId: auditId }),
+  order_email_resent: strictAuditSchema({ emailId: auditId, emailType: emailTypeSchema }),
+  email_resent: strictAuditSchema({ emailId: auditId, emailType: emailTypeSchema }),
+  invoice_issued: strictAuditSchema({ invoiceId: auditId, emailId: auditId.optional() }),
+  invoice_ready: strictAuditSchema({ invoiceId: auditId, emailId: auditId.optional() }),
+  invoice_failed: strictAuditSchema({ invoiceId: auditId, safeError: auditText(500) }),
+  packeta_dispatch_marked: strictAuditSchema({ ...shipmentAuditFields, jobId: auditId }),
+  packeta_packet_created: strictAuditSchema({
+    ...shipmentAuditFields,
+    jobId: auditId,
+    packetId: z.string().regex(/^\d{1,20}$/),
+    barcode: z.string().regex(/^Z\d{10}$/).optional(),
+  }),
+  packeta_reconciliation_required: strictAuditSchema({ ...shipmentAuditFields, jobId: auditId }),
+  packeta_reconciliation_found: strictAuditSchema({
+    ...shipmentAuditFields,
+    packetaPacketId: z.string().regex(/^\d{1,20}$/),
+    barcode: z.string().regex(/^Z\d{10}$/),
+    courierNumber: auditText(128).optional(),
+    verificationNote: auditText(2000),
+  }),
+  packeta_reconciliation_not_found: strictAuditSchema({
+    ...shipmentAuditFields,
+    verificationNote: auditText(2000),
+  }),
+  packeta_status_changed: strictAuditSchema({
+    ...shipmentAuditFields,
+    status: shipmentAuditFields.status.unwrap(),
+  }),
+  shipment_created: shipmentEventAuditSchema,
+  shipment_submitted: shipmentEventAuditSchema,
+  shipment_ready_for_pickup: shipmentEventAuditSchema,
+  shipment_out_for_delivery: shipmentEventAuditSchema,
+  shipment_delivered: shipmentEventAuditSchema,
+  shipment_returning: shipmentEventAuditSchema,
+  shipment_returned: shipmentEventAuditSchema,
+  shipment_cancelled: shipmentEventAuditSchema,
+} satisfies Record<string, z.ZodTypeAny>
+
+function eventData(eventType: string, data: Record<string, unknown>): string {
+  const schema = ORDER_EVENT_SCHEMAS[eventType as keyof typeof ORDER_EVENT_SCHEMAS]
+  if (!schema) throw new Error('invalid_order_event_data')
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) throw new Error('invalid_order_event_data')
+  const serialized = JSON.stringify(parsed.data)
   if (!serialized || Buffer.byteLength(serialized, 'utf8') > 16384) throw new Error('invalid_order_event_data')
   return serialized
 }
@@ -136,7 +217,7 @@ export function appendOrderEvent(executor: DbExecutor, input: OrderEventInput): 
     actorType: input.actor.actorType,
     actorId: input.actor.actorId,
     eventType: input.eventType,
-    dataJson: eventData(input.data),
+    dataJson: eventData(input.eventType, input.data),
     createdAt: Date.now(),
   }).run()
   return id

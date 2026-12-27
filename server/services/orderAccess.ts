@@ -125,10 +125,10 @@ export function revokeOrderAccess(executor: DbExecutor, orderId: string): void {
   })
 }
 
-export function exchangeOrderToken(
+export async function exchangeOrderToken(
   orderNumber: string,
   accessToken: string,
-): { orderId: string, expiresAt: string, cookie: string } {
+): Promise<{ orderId: string, expiresAt: string, cookie: string }> {
   const parsed = orderAccessRequestSchema.safeParse({ orderNumber, accessToken })
   if (!parsed.success) throw new OrderAccessError()
   return immediate(getDatabase(), (tx) => {

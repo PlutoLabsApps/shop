@@ -8,7 +8,7 @@ export default defineEventHandler(async (event): Promise<OrderAccessResponse> =>
   assertOrigin(event)
   const input = await readJsonBody(event, orderAccessRequestSchema, 2048)
   try {
-    const result = exchangeOrderToken(input.orderNumber, input.accessToken)
+    const result = await exchangeOrderToken(input.orderNumber, input.accessToken)
     setHeader(event, 'Set-Cookie', result.cookie)
     setHeader(event, 'Cache-Control', 'no-store')
     setHeader(event, 'Referrer-Policy', 'no-referrer')
