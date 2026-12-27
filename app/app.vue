@@ -4,6 +4,7 @@ const isViewer = computed(() => route.path === '/' || route.path === '/en')
 const hasVisitedViewer = ref(isViewer.value)
 const { restoreSession } = useGoogleAuth()
 const { showLanguageSuggestion, setLocale, dismissLanguageSuggestion, t } = useLocale(true)
+const skipTarget = ref('#page-heading')
 
 watch(isViewer, (viewing) => {
   if (viewing) hasVisitedViewer.value = true
@@ -14,16 +15,18 @@ watch(isViewer, (viewing) => {
   }
 }, { immediate: true, flush: 'post' })
 
-async function focusPageHeading(): Promise<void> {
+async function focusPageHeading(preventScroll = true): Promise<void> {
   await nextTick()
   const heading = Array.from(document.querySelectorAll<HTMLElement>('[data-page-heading], main h1'))
     .find((candidate) => candidate.offsetParent !== null)
   if (!heading) return
+  if (!heading.id) heading.id = 'page-heading'
+  skipTarget.value = `#${heading.id}`
   if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
-  heading.focus({ preventScroll: true })
+  heading.focus({ preventScroll })
 }
 
-watch(() => route.fullPath, focusPageHeading, { flush: 'post' })
+watch(() => route.fullPath, () => focusPageHeading(), { flush: 'post' })
 
 onMounted(() => {
   void restoreSession()
@@ -33,7 +36,7 @@ onMounted(() => {
 
 <template>
   <div class="shop-shell" :class="{ 'is-viewer': isViewer }">
-    <a class="skip-link" :href="isViewer ? '#viewer-page-heading' : '#page-heading'">{{ t('skipToContent') }}</a>
+    <a class="skip-link" :href="skipTarget" @click.prevent="focusPageHeading(false)">{{ t('skipToContent') }}</a>
     <ShopHeader />
     <aside v-if="showLanguageSuggestion" class="language-suggestion" lang="en">
       <span>{{ t('languageSuggestion') }}</span>

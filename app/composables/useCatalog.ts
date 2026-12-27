@@ -1,5 +1,9 @@
 import { CATALOG_LIMITS, PREVIEW_CATALOG } from '../../shared/content/catalogSeed'
-import type { CatalogResponse } from '../../shared/types/api'
+import type { CatalogResponse, Locale } from '../../shared/types/api'
+
+let sharedGeneration = 0
+let sharedInFlight: { locale: Locale, promise: Promise<void> } | null = null
+let sharedFailedLocale: Locale | null = null
 
 export function useCatalog() {
   const { locale } = useLocale()
@@ -8,7 +12,6 @@ export function useCatalog() {
   const pending = useState('shop-catalog-pending', () => false)
   const error = useState<string | null>('shop-catalog-error', () => null)
   const loadedLocale = useState<string | null>('shop-catalog-locale', () => null)
-  let requestGeneration = 0
 
   function fromPreview(): CatalogResponse {
     const source = snapshot.value || PREVIEW_CATALOG
@@ -40,13 +43,15 @@ export function useCatalog() {
 
   async function load(force = false): Promise<void> {
     const requestedLocale = locale.value
-    if (!force && loadedLocale.value === requestedLocale && catalog.value) return
-    const generation = ++requestGeneration
-    pending.value = true
-    error.value = null
+    if (!force && loadedLocale.value === requestedLocale && catalog.value) {
+      error.value = null
+      pending.value = false
+      return
+    }
     if (isPreview.value) {
       catalog.value = fromPreview()
       loadedLocale.value = requestedLocale
+      error.value = null
       pending.value = false
       return
     }
@@ -54,15 +59,43 @@ export function useCatalog() {
       pending.value = false
       return
     }
+    if (!force && sharedInFlight?.locale === requestedLocale) {
+      pending.value = true
+      await sharedInFlight.promise
+      if (locale.value === requestedLocale) pending.value = false
+      return
+    }
+    if (!force && sharedFailedLocale === requestedLocale) {
+      pending.value = false
+      return
+    }
+
+    const generation = ++sharedGeneration
+    sharedFailedLocale = null
+    pending.value = true
+    error.value = null
+    const promise = (async () => {
+      try {
+        const response = await $fetch<CatalogResponse>('/api/catalog', { query: { locale: requestedLocale } })
+        if (generation !== sharedGeneration) return
+        catalog.value = response
+        loadedLocale.value = requestedLocale
+        sharedFailedLocale = null
+        error.value = null
+      } catch {
+        if (generation === sharedGeneration) {
+          sharedFailedLocale = requestedLocale
+          error.value = 'catalog_unavailable'
+        }
+      } finally {
+        if (generation === sharedGeneration) pending.value = false
+      }
+    })()
+    sharedInFlight = { locale: requestedLocale, promise }
     try {
-      const response = await $fetch<CatalogResponse>('/api/catalog', { query: { locale: requestedLocale } })
-      if (generation !== requestGeneration || requestedLocale !== locale.value) return
-      catalog.value = response
-      loadedLocale.value = requestedLocale
-    } catch {
-      if (generation === requestGeneration) error.value = 'catalog_unavailable'
+      await promise
     } finally {
-      if (generation === requestGeneration) pending.value = false
+      if (sharedInFlight?.promise === promise) sharedInFlight = null
     }
   }
 

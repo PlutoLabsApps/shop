@@ -5,7 +5,7 @@ export function contentSecurityPolicy(googleLogin = false): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self'${googleLogin ? ' https://accounts.google.com https://oauth2.googleapis.com' : ''}`,
+    `connect-src 'self' blob:${googleLogin ? ' https://accounts.google.com https://oauth2.googleapis.com' : ''}`,
     googleLogin ? 'frame-src https://accounts.google.com' : "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'self'",

@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
         <section class="card-section" aria-labelledby="colour-heading">
           <h2 class="card-label" id="colour-heading">{{ t('alcantaraColour') }}</h2>
           <output class="selected-colour-name" id="colour-value">{{ selectedVariant?.colourLabel }}</output>
-          <div class="colour-options" role="radiogroup" :aria-label="t('alcantaraColour')">
+          <div id="alcantara-colour-options" class="colour-options" role="radiogroup" :aria-label="t('alcantaraColour')">
             <button
               v-for="variant in colourVariants"
               :key="variant.id"

@@ -38,7 +38,8 @@ const hintText = document.getElementById('interaction-hint');
 const materialSettingsButton = document.getElementById('material-settings');
 const materialPanel = document.getElementById('material-panel');
 const closeMaterialButton = document.getElementById('close-material');
-const colourButtons = [...document.querySelectorAll('[data-alcantara-colour]')];
+const colourGroup = document.getElementById('alcantara-colour-options');
+const colourButtons = () => [...colourGroup.querySelectorAll('[data-alcantara-colour]')];
 const macbookColourSection = document.getElementById('macbook-colour-section');
 const macbookColourOptions = document.getElementById('macbook-colour-options');
 const macbookColourValue = document.getElementById('macbook-colour-value');
@@ -586,7 +587,7 @@ function bootViewer(rendererInstance) {
   function syncMaterialControls() {
     const selectedColour = ALCANTARA_COLOURS[materialState.alcantaraColor] || ALCANTARA_COLOURS.silver;
     document.getElementById('colour-value').textContent = viewerMessages.colours[materialState.alcantaraColor] || selectedColour.label;
-    colourButtons.forEach((button) => {
+    colourButtons().forEach((button) => {
       const selected = button.dataset.alcantaraColour === materialState.alcantaraColor;
       button.setAttribute('aria-checked', String(selected));
       button.tabIndex = selected ? 0 : -1;
@@ -2341,24 +2342,29 @@ function bootViewer(rendererInstance) {
   fibreButton.addEventListener('click', () => focusFibres());
   materialSettingsButton.addEventListener('click', () => setMaterialPanel(materialPanel.hidden));
   closeMaterialButton.addEventListener('click', () => setMaterialPanel(false, true));
-  colourButtons.forEach((button, index) => {
-    button.addEventListener('click', () => {
-      materialState.alcantaraColor = button.dataset.alcantaraColour;
-      applyMaterialSettings();
-      syncMaterialControls();
-      window.dispatchEvent(new CustomEvent('alcantara-colour-change', { detail: materialState.alcantaraColor }));
-    });
-    button.addEventListener('keydown', (event) => {
-      let next = null;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % colourButtons.length;
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + colourButtons.length) % colourButtons.length;
-      if (event.key === 'Home') next = 0;
-      if (event.key === 'End') next = colourButtons.length - 1;
-      if (next === null) return;
-      event.preventDefault();
-      colourButtons[next].focus();
-      colourButtons[next].click();
-    });
+  colourGroup.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-alcantara-colour]');
+    if (!button || !colourGroup.contains(button) || button.disabled) return;
+    materialState.alcantaraColor = button.dataset.alcantaraColour;
+    applyMaterialSettings();
+    syncMaterialControls();
+    window.dispatchEvent(new CustomEvent('alcantara-colour-change', { detail: materialState.alcantaraColor }));
+  });
+  colourGroup.addEventListener('keydown', (event) => {
+    const button = event.target.closest('button[data-alcantara-colour]');
+    if (!button || !colourGroup.contains(button)) return;
+    const buttons = colourButtons();
+    const index = buttons.indexOf(button);
+    if (index < 0) return;
+    let next = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % buttons.length;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = buttons.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    buttons[next].focus();
+    buttons[next].click();
   });
   document.getElementById('depth-enabled').addEventListener('change', (event) => {
     materialState.depthEnabled = event.target.checked;
