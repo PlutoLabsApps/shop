@@ -6,10 +6,12 @@ const { restoreSession } = useGoogleAuth()
 
 watch(isViewer, (viewing) => {
   if (viewing) hasVisitedViewer.value = true
-  document.body.classList.toggle('shop-open', !viewing)
-  window.__viewer?.setSuspended?.(!viewing)
-  if (viewing) {
-    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+  if (import.meta.client) {
+    document.body.classList.toggle('shop-open', !viewing)
+    window.__viewer?.setSuspended?.(!viewing)
+    if (viewing) {
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+    }
   }
 }, { immediate: true, flush: 'post' })
 
