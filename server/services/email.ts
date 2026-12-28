@@ -161,7 +161,7 @@ async function ensureRendered(emailId: string): Promise<void> {
       ? mintOrderToken(tx, { orderId: latest.orderId, purpose: 'email' })
       : null
     const manageUrl = access?.manageUrl ?? orderManagementUrl(order.orderNumber, order.locale)
-    const rendered = renderEmail(order, type, manageUrl, invoice)
+    const rendered = renderEmail(order, type, manageUrl, invoice ?? undefined)
     tx.update(emails).set({
       subject: rendered.subject,
       textBody: rendered.textBody,

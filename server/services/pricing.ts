@@ -240,7 +240,7 @@ export async function priceCart(input: QuoteRequest): Promise<Omit<QuoteResponse
   const delivery = parsed.delivery
   if (!config.countries.includes(delivery.countryCode)) throw new PricingError('delivery_unavailable')
   const shippingMinor = config.shippingRates[delivery.method][delivery.countryCode]
-  if (!Number.isSafeInteger(shippingMinor) || shippingMinor < 0) throw new PricingError('delivery_unavailable')
+  if (typeof shippingMinor !== 'number' || !Number.isSafeInteger(shippingMinor) || shippingMinor < 0) throw new PricingError('delivery_unavailable')
   let destinationLabel: string
   if (delivery.method === 'packeta_address') {
     const carrierId = config.homeCarrierIds[delivery.countryCode]

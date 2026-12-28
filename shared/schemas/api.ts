@@ -158,7 +158,7 @@ export const packetaPointsQuerySchema = z.object({
   kind: z.enum(['box', 'branch']),
   countryCode: countryCodeSchema,
   locale: localeSchema.default('cs'),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
   cursor: boundedText(2048).optional(),
   lat: z.coerce.number().finite().min(-90).max(90).optional(),
   lng: z.coerce.number().finite().min(-180).max(180).optional(),
@@ -175,7 +175,7 @@ export const adminGoogleAuthRequestSchema = z.object({
 export const adminOrdersQuerySchema = z.object({
   status: z.enum([...orderStatusSchema.options, 'exceptions']).optional(),
   cursor: boundedText(2048).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
 }).strict()
 
 const versionSchema = z.number().int().positive().max(1_000_000)
@@ -204,7 +204,7 @@ export const revokeOrderAccessRequestSchema = versionedOrderRequestSchema
 export const createOrderNoteRequestSchema = versionedOrderRequestSchema.extend({
   body: boundedText(5000),
 }).strict()
-export const resendOrderEmailRequestSchema = z.object({ type: emailTypeSchema }).strict()
+export const resendOrderEmailRequestSchema = versionedOrderRequestSchema.extend({ type: emailTypeSchema }).strict()
 export const refreshPacketaRequestSchema = z.object({}).strict()
 
 const reconciliationBase = {

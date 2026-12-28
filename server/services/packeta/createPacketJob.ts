@@ -26,7 +26,7 @@ type JobRow = typeof jobs.$inferSelect
 type ShipmentRow = typeof shipments.$inferSelect
 
 export class PacketCreationConflictError extends Error {
-  readonly code = 'packet_creation_conflict'
+  readonly code: string = 'packet_creation_conflict'
   readonly statusCode = 409
 
   constructor(code = 'packet_creation_conflict') {

@@ -13,6 +13,8 @@ const PRERENDER_ROUTES = [
   ['/privacy-policy', 'app/pages/privacy-policy.vue'],
   ['/en', 'app/pages/en/index.vue'],
   ['/en/cart', 'app/pages/en/cart.vue'],
+  ['/track', 'app/pages/track.vue'],
+  ['/en/track', 'app/pages/en/track.vue'],
   ['/en/terms', 'app/pages/en/terms.vue'],
   ['/en/privacy-policy', 'app/pages/en/privacy-policy.vue'],
 ] as const
