@@ -208,11 +208,12 @@ function cancelWithoutPacket(
   )).all()
   const uncertain = shipment?.safeError === 'reconciliation_required' || activeJobs.some((job) => job.dispatchState !== 'not_dispatched')
   const now = Date.now()
+  const nextVersion = order.version + 1
   appendOrderEvent(executor, {
     orderId: order.id,
     actor: input.actor,
     eventType: 'order_cancellation_requested',
-    data: { reason: input.reason, ...(shipment ? { shipmentId: shipment.id } : {}) },
+    data: { reason: input.reason, version: nextVersion, ...(shipment ? { shipmentId: shipment.id } : {}) },
   })
   for (const job of activeJobs) {
     const safeError = job.dispatchState === 'not_dispatched' ? 'order_cancelled' : 'reconciliation_required'
@@ -250,7 +251,13 @@ function cancelWithoutPacket(
       }).where(and(eq(shipments.id, shipment.id), eq(shipments.version, shipment.version), isNull(shipments.packetaPacketId))).run()
       if (updated.changes !== 1) cancellationConflict()
     }
-    return order.version
+    const updatedOrder = executor.update(orders).set({ version: nextVersion, updatedAt: now }).where(and(
+      eq(orders.id, order.id),
+      eq(orders.version, order.version),
+      eq(orders.status, order.status),
+    )).run()
+    if (updatedOrder.changes !== 1) cancellationConflict()
+    return nextVersion
   }
   if (shipment && shipment.status !== 'cancelled') {
     const updated = executor.update(shipments).set({
@@ -288,12 +295,6 @@ export async function cancelOrder(
     const shipment = tx.select().from(shipments).where(eq(shipments.orderId, order.id)).get()
     if (!shipment?.packetaPacketId) return { kind: 'local', version: cancelWithoutPacket(tx, { order, reason: request.reason, actor: input.actor }) }
     if (shipment.status !== 'created') cancellationConflict()
-    appendOrderEvent(tx, {
-      orderId: order.id,
-      actor: input.actor,
-      eventType: 'order_cancellation_requested',
-      data: { reason: request.reason, shipmentId: shipment.id },
-    })
     return { kind: 'upstream', packetId: shipment.packetaPacketId }
   })
   if (preparation.kind === 'local') return preparation.version
@@ -304,6 +305,12 @@ export async function cancelOrder(
     const shipment = tx.select().from(shipments).where(eq(shipments.orderId, order.id)).get()
     if (!shipment || shipment.packetaPacketId !== preparation.packetId || shipment.status !== 'created') cancellationConflict()
     const now = Date.now()
+    appendOrderEvent(tx, {
+      orderId: order.id,
+      actor: input.actor,
+      eventType: 'order_cancellation_requested',
+      data: { reason: request.reason, shipmentId: shipment.id, version: order.version + 1 },
+    })
     const updated = tx.update(shipments).set({
       status: 'cancelled',
       safeError: null,
