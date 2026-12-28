@@ -5,12 +5,10 @@ import { BASE_SECURITY_HEADERS, contentSecurityPolicy } from './shared/content/s
 const PRERENDER_ROUTES = [
   ['/', 'app/pages/index.vue'],
   ['/cart', 'app/pages/cart.vue'],
-  ['/checkout', 'app/pages/checkout.vue'],
   ['/terms', 'app/pages/terms.vue'],
   ['/privacy-policy', 'app/pages/privacy-policy.vue'],
   ['/en', 'app/pages/en/index.vue'],
   ['/en/cart', 'app/pages/en/cart.vue'],
-  ['/en/checkout', 'app/pages/en/checkout.vue'],
   ['/en/terms', 'app/pages/en/terms.vue'],
   ['/en/privacy-policy', 'app/pages/en/privacy-policy.vue'],
 ] as const
@@ -90,9 +88,7 @@ export default defineNuxtConfig({
     preset: 'node-server',
     errorHandler: './server/utils/errorHandler',
     routeRules: {
-      '/**': { headers: { ...BASE_SECURITY_HEADERS } },
-      '/admin/login': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy(true) } },
-      '/en/admin/login': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy(true) } },
+      '/**': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy() } },
       '/checkout': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy(true) } },
       '/en/checkout': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy(true) } },
       '/api/admin/**': { headers: { 'Cache-Control': 'no-store' } },

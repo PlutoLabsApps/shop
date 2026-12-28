@@ -1,12 +1,12 @@
-export function contentSecurityPolicy(googleLogin = false): string {
+export function contentSecurityPolicy(googleCheckout = false): string {
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${googleLogin ? ' https://accounts.google.com/gsi/client' : ''}`,
+    `script-src 'self' 'unsafe-inline'${googleCheckout ? ' https://accounts.google.com/gsi/client' : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob:${googleCheckout ? ' https://*.googleusercontent.com' : ''}`,
     "font-src 'self' data:",
-    `connect-src 'self' blob:${googleLogin ? ' https://accounts.google.com https://openidconnect.googleapis.com https://oauth2.googleapis.com https://people.googleapis.com' : ''}`,
-    googleLogin ? 'frame-src https://accounts.google.com' : "frame-src 'none'",
+    `connect-src 'self' blob:${googleCheckout ? ' https://accounts.google.com https://openidconnect.googleapis.com/v1/userinfo https://oauth2.googleapis.com/tokeninfo https://people.googleapis.com/v1/people/me' : ''}`,
+    googleCheckout ? 'frame-src https://accounts.google.com' : "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

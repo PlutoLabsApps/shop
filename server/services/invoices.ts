@@ -120,7 +120,8 @@ function createIssuedInvoice(orderId: string): { invoiceId: string, artifactStat
     if (existing) return { invoiceId: existing.id, artifactStatus: existing.artifactStatus as 'pending' | 'ready' | 'failed' }
     const order = tx.select().from(orders).where(eq(orders.id, orderId)).get()
     if (!order) throw new Error('order_not_found')
-    if (order.paymentStatus !== 'paid') throw new Error('validation_order_not_paid')
+    const wasPaid = order.paymentStatus === 'paid' || (order.paymentStatus === 'refunded' && order.paidAt !== null)
+    if (!wasPaid) throw new Error('validation_order_not_paid')
     const items = tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).all()
       .map((row) => ({ row, snapshot: JSON.parse(row.productSnapshotJson) as ProductSnapshot }))
       .sort((left, right) => left.snapshot.sortOrder - right.snapshot.sortOrder)
