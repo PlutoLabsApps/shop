@@ -55,9 +55,9 @@ export interface ShippingPrefillFields {
 
 function parsePostalAndCity(line: string): { postalCode?: string, city?: string } {
   const postalFirst = line.match(/^(\d{3}\s?\d{2}|\d{4,6})\s+([^,]+),?$/)
-  if (postalFirst) return { postalCode: postalFirst[1].trim(), city: postalFirst[2].trim() }
+  if (postalFirst) return { postalCode: postalFirst[1]!.trim(), city: postalFirst[2]!.trim() }
   const cityFirst = line.match(/^([^,\d]+?)[,\s]+(\d{4,6})$/)
-  if (cityFirst) return { city: cityFirst[1].trim(), postalCode: cityFirst[2].trim() }
+  if (cityFirst) return { city: cityFirst[1]!.trim(), postalCode: cityFirst[2]!.trim() }
   return {}
 }
 
@@ -80,7 +80,9 @@ function addressFromGoogle(address: GoogleAddress, profileName?: string): Partia
 
   if (!city || !postalCode) {
     for (let i = 0; i < remaining.length; i++) {
-      const parsed = parsePostalAndCity(remaining[i])
+      const line = remaining[i]
+      if (line === undefined) continue
+      const parsed = parsePostalAndCity(line)
       if (parsed.postalCode || parsed.city) {
         if (!postalCode && parsed.postalCode) postalCode = parsed.postalCode
         if (!city && parsed.city) city = parsed.city
@@ -92,13 +94,13 @@ function addressFromGoogle(address: GoogleAddress, profileName?: string): Partia
 
   if (!country && remaining.length >= 2) {
     const last = remaining[remaining.length - 1]
-    if (!/\d/.test(last) && last.toLowerCase() !== city.toLowerCase()) {
+    if (last && !/\d/.test(last) && last.toLowerCase() !== city.toLowerCase()) {
       country = last
       remaining.pop()
     }
   }
 
-  if (!street && remaining.length) street = remaining[0]
+  if (!street && remaining.length) street = remaining[0]!
 
   if (street) result.addressLine1 = street
   const line2 = address.extendedAddress || address.poBox
