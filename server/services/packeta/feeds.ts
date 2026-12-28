@@ -117,12 +117,12 @@ function openingHours(value: unknown): Record<string, string> {
 }
 
 function feedArray(value: unknown): Record<string, unknown>[] {
-  const candidate = Array.isArray(value)
+  const candidate: unknown = Array.isArray(value)
     ? value
     : value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).data)
       ? (value as Record<string, unknown>).data
       : null
-  if (!candidate || candidate.length > 50_000) throw new PacketaFeedError('packeta_feed_invalid')
+  if (!Array.isArray(candidate) || candidate.length > 50_000) throw new PacketaFeedError('packeta_feed_invalid')
   return candidate.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object' && !Array.isArray(row)))
 }
 
@@ -381,6 +381,13 @@ export function getFeedSchedule(mode: FeedScheduleMode, localDate: string): Date
   if (mode !== 'standard' && mode !== 'seasonal_hourly') throw new Error('invalid_feed_schedule_mode')
   const hours = mode === 'standard' ? [7, 11, 15, 19] : Array.from({ length: 15 }, (_, index) => index + 7)
   return hours.map((hour) => pragueTime(localDate, hour))
+}
+
+export function getFeedScheduleMode(): FeedScheduleMode {
+  const value = process.env.PACKETA_FEED_SEASONAL_HOURLY?.trim() || 'false'
+  if (value === 'true') return 'seasonal_hourly'
+  if (value === 'false') return 'standard'
+  throw new Error('configuration_error: PACKETA_FEED_SEASONAL_HOURLY')
 }
 
 export function cachedFeedSnapshot(kind: 'box' | 'branch', locale: 'cs' | 'en'): { syncedAt: number, stale: boolean } | null {

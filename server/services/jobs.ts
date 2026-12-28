@@ -282,11 +282,11 @@ export function failOrdinaryJob(
 ): void {
   transaction(() => {
     const row = assertLease(jobId, workerId, leaseToken)
-    if (row.type === 'create_packet') throw new Error('invalid_job_operation')
+    if (row.type === 'create_packet' && row.dispatchState !== 'not_dispatched') throw new Error('invalid_job_operation')
     const permanent = /^(?:permanent:|configuration_|validation_|invalid_)/.test(safeError)
     const exhausted = row.attemptCount >= row.maxAttempts || row.attemptCount >= 8
     const failed = permanent || exhausted
-    const delay = RETRY_DELAYS_MS[Math.min(Math.max(row.attemptCount - 1, 0), RETRY_DELAYS_MS.length - 1)]
+    const delay = RETRY_DELAYS_MS[Math.min(Math.max(row.attemptCount - 1, 0), RETRY_DELAYS_MS.length - 1)] ?? 60 * 60 * 1000
     const jitter = failed ? 0 : Math.round(delay * 0.1 * (Math.random() * 2 - 1))
     const now = Date.now()
     const updated = getDatabase().update(jobs).set({
