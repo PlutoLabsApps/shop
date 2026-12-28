@@ -12,6 +12,8 @@ import type {
 } from '../../shared/types/api'
 
 const CHECKOUT_STORAGE_KEY = 'plutolabs.checkout.v1'
+export const CHECKOUT_ACCOUNT_MODE_STORAGE_KEY = 'plutolabs.checkout.accountMode.v1'
+export type CheckoutAccountMode = 'google' | 'guest'
 
 export type CheckoutFormState = {
   email: string
@@ -522,7 +524,9 @@ export function useCheckout() {
     persistenceEnabled = false
     try {
       sessionStorage.removeItem(CHECKOUT_STORAGE_KEY)
+      sessionStorage.removeItem(CHECKOUT_ACCOUNT_MODE_STORAGE_KEY)
     } catch {}
+    useState<CheckoutAccountMode | null>('checkout-account-mode', () => null).value = null
     form.value = emptyForm()
     delivery.value = emptyDelivery()
     quote.value = null

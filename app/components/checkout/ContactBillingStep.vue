@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CHECKOUT_ACCOUNT_MODE_STORAGE_KEY, type CheckoutAccountMode } from '../../composables/useCheckout'
 import { customerMessages } from './customerCopy'
 import { mergePrefillFields } from '../../utils/googlePrefill'
 
@@ -9,13 +10,28 @@ const { form, clearFieldError } = useCheckout()
 const {
   isSignedIn,
   googleLoading,
+  session,
   loginWithGoogle,
+  logoutGoogle,
+  restoreSession,
   refreshShippingDetails,
   profileToShippingFields,
 } = useGoogleAuth()
 const copy = computed(() => customerMessages[locale.value])
+const accountMode = useState<CheckoutAccountMode | null>('checkout-account-mode', () => null)
+const choiceOpen = ref(true)
+const googleFailed = ref(false)
 const prefillStatus = ref<'done' | 'error' | null>(null)
 const previousPrefill = ref<Record<string, string>>({})
+const choiceHeading = ref<HTMLElement | null>(null)
+
+function persistMode(mode: CheckoutAccountMode | null): void {
+  if (!import.meta.client) return
+  try {
+    if (mode) sessionStorage.setItem(CHECKOUT_ACCOUNT_MODE_STORAGE_KEY, mode)
+    else sessionStorage.removeItem(CHECKOUT_ACCOUNT_MODE_STORAGE_KEY)
+  } catch {}
+}
 
 function describedBy(fieldId: string, hintId?: string): string | undefined {
   const ids = [hintId, props.errors[fieldId] ? `${fieldId}-error` : undefined].filter(Boolean)
@@ -42,10 +58,8 @@ function countryCode(value: string | undefined): string | undefined {
   return undefined
 }
 
-async function prefillFromGoogle(): Promise<void> {
+function applyGooglePrefill(): void {
   prefillStatus.value = null
-  if (isSignedIn.value) await refreshShippingDetails(true)
-  else await loginWithGoogle()
   const google = profileToShippingFields()
   if (!Object.keys(google).length) {
     prefillStatus.value = 'error'
@@ -97,103 +111,236 @@ async function prefillFromGoogle(): Promise<void> {
   }
   prefillStatus.value = 'done'
 }
+
+async function focusFormStart(): Promise<void> {
+  await nextTick()
+  document.getElementById('checkout-email')?.focus({ preventScroll: true })
+}
+
+async function runGoogleSignIn(): Promise<void> {
+  if (googleLoading.value) return
+  prefillStatus.value = null
+  googleFailed.value = false
+  let ok = isSignedIn.value
+  if (isSignedIn.value) {
+    await refreshShippingDetails(true)
+    applyGooglePrefill()
+    ok = prefillStatus.value === 'done'
+  } else {
+    const result = await loginWithGoogle()
+    ok = Boolean(result)
+    if (ok) applyGooglePrefill()
+    else ok = false
+  }
+
+  if (!ok || prefillStatus.value !== 'done') {
+    googleFailed.value = true
+    choiceOpen.value = true
+    await nextTick()
+    choiceHeading.value?.focus({ preventScroll: true })
+    return
+  }
+
+  accountMode.value = 'google'
+  persistMode('google')
+  choiceOpen.value = false
+  await focusFormStart()
+}
+
+function chooseGuest(): void {
+  googleFailed.value = false
+  prefillStatus.value = null
+  accountMode.value = 'guest'
+  persistMode('guest')
+  choiceOpen.value = false
+  void focusFormStart()
+}
+
+function openModeChoice(): void {
+  prefillStatus.value = null
+  googleFailed.value = false
+  choiceOpen.value = true
+  void nextTick(() => choiceHeading.value?.focus({ preventScroll: true }))
+}
+
+function closeChoice(): void {
+  if (!accountMode.value) return
+  choiceOpen.value = false
+  googleFailed.value = false
+  void focusFormStart()
+}
+
+function signOutGoogle(): void {
+  logoutGoogle()
+  prefillStatus.value = null
+}
+
+watch(isSignedIn, (signed) => {
+  if (!signed) prefillStatus.value = null
+})
+
+onMounted(() => {
+  restoreSession()
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_ACCOUNT_MODE_STORAGE_KEY)
+    if (raw === 'google' || raw === 'guest') {
+      accountMode.value = raw
+      choiceOpen.value = false
+    }
+  } catch {}
+})
 </script>
 
 <template>
-  <form class="checkout-form" aria-labelledby="contact-step-heading" novalidate @submit.prevent="emit('next')" @input="clearEventError" @change="clearEventError">
-    <section class="google-prefill" :aria-label="copy.googlePrefill">
-      <button type="button" class="secondary-button" :disabled="googleLoading" @click="prefillFromGoogle">
-        {{ googleLoading ? copy.googlePrefillWorking : copy.googlePrefill }}
-      </button>
-      <p class="field-hint">{{ copy.googlePrefillNote }}</p>
-      <p v-if="prefillStatus" class="text-status" :class="prefillStatus === 'error' ? 'status-danger' : 'status-success'" role="status">
-        {{ prefillStatus === 'done' ? copy.googlePrefillDone : copy.googlePrefillError }}
-      </p>
+  <div class="contact-step">
+    <section v-if="choiceOpen" class="account-choice" aria-labelledby="account-choice-heading">
+      <h3 id="account-choice-heading" ref="choiceHeading" class="account-choice-heading" tabindex="-1">{{ copy.choiceHeading }}</h3>
+      <p class="field-hint">{{ copy.choiceIntro }}</p>
+
+      <div class="account-choice-grid">
+        <button type="button" class="account-choice-card" :disabled="googleLoading" @click="runGoogleSignIn">
+          <span class="account-choice-title">{{ googleLoading ? copy.googlePrefillWorking : copy.googleSignInCard }}</span>
+          <span class="account-choice-desc">{{ copy.googleSignInCardDesc }}</span>
+        </button>
+        <button type="button" class="account-choice-card" :disabled="googleLoading" @click="chooseGuest">
+          <span class="account-choice-title">{{ copy.guestChoiceCard }}</span>
+          <span class="account-choice-desc">{{ copy.guestChoiceCardDesc }}</span>
+        </button>
+      </div>
+
+      <p class="field-hint google-token-note">{{ copy.googleTokenNote }}</p>
+
+      <div v-if="googleFailed" class="account-choice-error" role="alert">
+        <p>{{ copy.googleSignInFailed }}</p>
+        <div class="account-choice-error-actions">
+          <button type="button" class="secondary-button" :disabled="googleLoading" @click="runGoogleSignIn">{{ copy.retryGoogle }}</button>
+          <button type="button" class="secondary-button" @click="chooseGuest">{{ copy.continueAsGuest }}</button>
+        </div>
+      </div>
+
+      <div v-if="accountMode" class="account-choice-back">
+        <button type="button" class="text-button" @click="closeChoice">{{ copy.back }}</button>
+      </div>
     </section>
 
-    <fieldset class="form-section">
-      <legend>{{ copy.contactLegend }}</legend>
-      <div class="field-grid">
-        <div class="field field-full">
-          <label for="checkout-email">{{ copy.email }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="checkout-email" v-model="form.email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="254" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-email'])" :aria-describedby="describedBy('checkout-email')">
-          <p v-if="errors['checkout-email']" id="checkout-email-error" class="field-error">{{ errors['checkout-email'] }}</p>
+    <template v-else>
+      <section class="checkout-account-bar" :aria-label="copy.accountModeLabel">
+        <div class="checkout-account-summary">
+          <strong class="account-name">
+            {{ accountMode === 'google' ? (isSignedIn ? (session?.profile?.name || session?.profile?.email || copy.googleModeLabel) : copy.googleModeLabel) : copy.guestModeLabel }}
+          </strong>
+          <p v-if="accountMode === 'google' && isSignedIn && session?.profile?.email" class="account-email">{{ session.profile.email }}</p>
+          <p v-if="accountMode === 'google' && isSignedIn" class="field-hint">{{ copy.googlePrefillDone }}</p>
+          <p v-else-if="accountMode === 'guest'" class="field-hint">{{ copy.guestModeHint }}</p>
+          <p v-else class="field-hint">{{ copy.googleSignedOutNotice }}</p>
         </div>
-        <div class="field field-full">
-          <label for="checkout-phone">{{ copy.phone }} <span class="optional">({{ copy.required }})</span></label>
-          <p id="checkout-phone-hint" class="field-hint">{{ copy.phoneHint }}</p>
-          <input id="checkout-phone" v-model="form.phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="32" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-phone'])" :aria-describedby="describedBy('checkout-phone', 'checkout-phone-hint')">
-          <p v-if="errors['checkout-phone']" id="checkout-phone-error" class="field-error">{{ errors['checkout-phone'] }}</p>
+        <div class="checkout-account-actions">
+          <button v-if="accountMode === 'google' && isSignedIn" type="button" class="text-button" :disabled="googleLoading" @click="runGoogleSignIn">
+            {{ googleLoading ? copy.googlePrefillWorking : copy.googlePrefill }}
+          </button>
+          <button type="button" class="text-button" @click="openModeChoice">{{ copy.changeAccountMode }}</button>
+          <button v-if="accountMode === 'google' && isSignedIn" type="button" class="text-button" @click="signOutGoogle">{{ copy.googleSignOut }}</button>
         </div>
-        <div class="field">
-          <label for="checkout-first-name">{{ copy.firstName }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="checkout-first-name" v-model="form.firstName" name="firstName" type="text" autocomplete="given-name" maxlength="80" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-first-name'])" :aria-describedby="describedBy('checkout-first-name')">
-          <p v-if="errors['checkout-first-name']" id="checkout-first-name-error" class="field-error">{{ errors['checkout-first-name'] }}</p>
-        </div>
-        <div class="field">
-          <label for="checkout-last-name">{{ copy.lastName }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="checkout-last-name" v-model="form.lastName" name="lastName" type="text" autocomplete="family-name" maxlength="80" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-last-name'])" :aria-describedby="describedBy('checkout-last-name')">
-          <p v-if="errors['checkout-last-name']" id="checkout-last-name-error" class="field-error">{{ errors['checkout-last-name'] }}</p>
-        </div>
-        <div class="field field-full">
-          <label for="checkout-company-name">{{ copy.companyName }} <span class="optional">({{ copy.optional }})</span></label>
-          <input id="checkout-company-name" v-model="form.companyName" name="companyName" type="text" autocomplete="organization" maxlength="160" enterkeyhint="next" :aria-invalid="Boolean(errors['checkout-company-name'])" :aria-describedby="describedBy('checkout-company-name')">
-          <p v-if="errors['checkout-company-name']" id="checkout-company-name-error" class="field-error">{{ errors['checkout-company-name'] }}</p>
-        </div>
-        <div class="field">
-          <label for="checkout-company-id">{{ copy.companyId }} <span class="optional">({{ copy.optional }})</span></label>
-          <input id="checkout-company-id" v-model="form.companyId" name="companyId" type="text" autocomplete="off" maxlength="32" enterkeyhint="next" :aria-invalid="Boolean(errors['checkout-company-id'])" :aria-describedby="describedBy('checkout-company-id')">
-          <p v-if="errors['checkout-company-id']" id="checkout-company-id-error" class="field-error">{{ errors['checkout-company-id'] }}</p>
-        </div>
-        <div class="field">
-          <label for="checkout-vat-id">{{ copy.vatId }} <span class="optional">({{ copy.optional }})</span></label>
-          <input id="checkout-vat-id" v-model="form.vatId" name="vatId" type="text" autocomplete="off" maxlength="32" enterkeyhint="next" :aria-invalid="Boolean(errors['checkout-vat-id'])" :aria-describedby="describedBy('checkout-vat-id')">
-          <p v-if="errors['checkout-vat-id']" id="checkout-vat-id-error" class="field-error">{{ errors['checkout-vat-id'] }}</p>
+      </section>
+
+      <div v-if="accountMode === 'google' && !isSignedIn" class="status-warning google-status-notice" role="status">
+        <p>{{ copy.googleSessionMissing }}</p>
+        <div class="google-status-actions">
+          <button type="button" class="secondary-button" :disabled="googleLoading" @click="runGoogleSignIn">
+            {{ googleLoading ? copy.googlePrefillWorking : copy.googleReSignIn }}
+          </button>
+          <button type="button" class="secondary-button" @click="chooseGuest">{{ copy.continueAsGuest }}</button>
         </div>
       </div>
-    </fieldset>
 
-    <fieldset class="form-section">
-      <legend>{{ copy.billingLegend }}</legend>
-      <div class="field-grid">
-        <div class="field">
-          <label for="billing-street">{{ copy.street }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="billing-street" v-model="form.billingAddress.street" name="billingStreet" type="text" autocomplete="billing address-line1" maxlength="120" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-street'])" :aria-describedby="describedBy('billing-street')">
-          <p v-if="errors['billing-street']" id="billing-street-error" class="field-error">{{ errors['billing-street'] }}</p>
-        </div>
-        <div class="field">
-          <label for="billing-house-number">{{ copy.houseNumber }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="billing-house-number" v-model="form.billingAddress.houseNumber" name="billingHouseNumber" type="text" autocomplete="off" maxlength="24" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-house-number'])" :aria-describedby="describedBy('billing-house-number')">
-          <p v-if="errors['billing-house-number']" id="billing-house-number-error" class="field-error">{{ errors['billing-house-number'] }}</p>
-        </div>
-        <div class="field field-full">
-          <label for="billing-address-line2">{{ copy.addressLine2 }} <span class="optional">({{ copy.optional }})</span></label>
-          <input id="billing-address-line2" v-model="form.billingAddress.addressLine2" name="billingAddressLine2" type="text" autocomplete="billing address-line2" maxlength="120" enterkeyhint="next" :aria-invalid="Boolean(errors['billing-address-line2'])" :aria-describedby="describedBy('billing-address-line2')">
-          <p v-if="errors['billing-address-line2']" id="billing-address-line2-error" class="field-error">{{ errors['billing-address-line2'] }}</p>
-        </div>
-        <div class="field">
-          <label for="billing-city">{{ copy.city }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="billing-city" v-model="form.billingAddress.city" name="billingCity" type="text" autocomplete="billing address-level2" maxlength="100" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-city'])" :aria-describedby="describedBy('billing-city')">
-          <p v-if="errors['billing-city']" id="billing-city-error" class="field-error">{{ errors['billing-city'] }}</p>
-        </div>
-        <div class="field">
-          <label for="billing-postal-code">{{ copy.postalCode }} <span class="optional">({{ copy.required }})</span></label>
-          <input id="billing-postal-code" v-model="form.billingAddress.postalCode" name="billingPostalCode" type="text" autocomplete="billing postal-code" inputmode="numeric" maxlength="6" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-postal-code'])" :aria-describedby="describedBy('billing-postal-code')">
-          <p v-if="errors['billing-postal-code']" id="billing-postal-code-error" class="field-error">{{ errors['billing-postal-code'] }}</p>
-        </div>
-        <div class="field field-full">
-          <label for="billing-country">{{ copy.country }} <span class="optional">({{ copy.required }})</span></label>
-          <select id="billing-country" v-model="form.billingAddress.countryCode" name="billingCountry" autocomplete="billing country" required :aria-invalid="Boolean(errors['billing-country'])" :aria-describedby="describedBy('billing-country')">
-            <option value="CZ">{{ copy.countryCZ }}</option>
-            <option value="SK">{{ copy.countrySK }}</option>
-          </select>
-          <p v-if="errors['billing-country']" id="billing-country-error" class="field-error">{{ errors['billing-country'] }}</p>
-        </div>
-      </div>
-    </fieldset>
+      <p v-if="prefillStatus === 'error'" class="text-status status-danger" role="alert">{{ copy.googlePrefillError }}</p>
 
-    <div class="checkout-actions checkout-actions-end">
-      <button type="submit" class="primary-button" enterkeyhint="next">{{ copy.continueDelivery }}</button>
-    </div>
-  </form>
+      <form class="checkout-form" aria-labelledby="contact-step-heading" novalidate @submit.prevent="emit('next')" @input="clearEventError" @change="clearEventError">
+        <fieldset class="form-section">
+          <legend>{{ copy.contactLegend }}</legend>
+          <div class="field-grid">
+            <div class="field field-full">
+              <label for="checkout-email">{{ copy.email }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="checkout-email" v-model="form.email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="254" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-email'])" :aria-describedby="describedBy('checkout-email')">
+              <p v-if="errors['checkout-email']" id="checkout-email-error" class="field-error">{{ errors['checkout-email'] }}</p>
+            </div>
+            <div class="field field-full">
+              <label for="checkout-phone">{{ copy.phone }} <span class="optional">({{ copy.required }})</span></label>
+              <p id="checkout-phone-hint" class="field-hint">{{ copy.phoneHint }}</p>
+              <input id="checkout-phone" v-model="form.phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="32" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-phone'])" :aria-describedby="describedBy('checkout-phone', 'checkout-phone-hint')">
+              <p v-if="errors['checkout-phone']" id="checkout-phone-error" class="field-error">{{ errors['checkout-phone'] }}</p>
+            </div>
+            <div class="field">
+              <label for="checkout-first-name">{{ copy.firstName }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="checkout-first-name" v-model="form.firstName" name="firstName" type="text" autocomplete="given-name" maxlength="80" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-first-name'])" :aria-describedby="describedBy('checkout-first-name')">
+              <p v-if="errors['checkout-first-name']" id="checkout-first-name-error" class="field-error">{{ errors['checkout-first-name'] }}</p>
+            </div>
+            <div class="field">
+              <label for="checkout-last-name">{{ copy.lastName }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="checkout-last-name" v-model="form.lastName" name="lastName" type="text" autocomplete="family-name" maxlength="80" enterkeyhint="next" required :aria-invalid="Boolean(errors['checkout-last-name'])" :aria-describedby="describedBy('checkout-last-name')">
+              <p v-if="errors['checkout-last-name']" id="checkout-last-name-error" class="field-error">{{ errors['checkout-last-name'] }}</p>
+            </div>
+            <div class="field field-full">
+              <label for="checkout-company-name">{{ copy.companyName }} <span class="optional">({{ copy.optional }})</span></label>
+              <input id="checkout-company-name" v-model="form.companyName" name="companyName" type="text" autocomplete="organization" maxlength="160" enterkeyhint="next" :aria-invalid="Boolean(errors['checkout-company-name'])" :aria-describedby="describedBy('checkout-company-name')">
+              <p v-if="errors['checkout-company-name']" id="checkout-company-name-error" class="field-error">{{ errors['checkout-company-name'] }}</p>
+            </div>
+            <div class="field">
+              <label for="checkout-company-id">{{ copy.companyId }} <span class="optional">({{ copy.optional }})</span></label>
+              <input id="checkout-company-id" v-model="form.companyId" name="companyId" type="text" autocomplete="off" maxlength="32" enterkeyhint="next" :aria-invalid="Boolean(errors['checkout-company-id'])" :aria-describedby="describedBy('checkout-company-id')">
+              <p v-if="errors['checkout-company-id']" id="checkout-company-id-error" class="field-error">{{ errors['checkout-company-id'] }}</p>
+            </div>
+            <div class="field">
+              <label for="checkout-vat-id">{{ copy.vatId }} <span class="optional">({{ copy.optional }})</span></label>
+              <input id="checkout-vat-id" v-model="form.vatId" name="vatId" type="text" autocomplete="off" maxlength="32" enterkeyhint="next" :aria-invalid="Boolean(errors['checkout-vat-id'])" :aria-describedby="describedBy('checkout-vat-id')">
+              <p v-if="errors['checkout-vat-id']" id="checkout-vat-id-error" class="field-error">{{ errors['checkout-vat-id'] }}</p>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>{{ copy.billingLegend }}</legend>
+          <div class="field-grid">
+            <div class="field">
+              <label for="billing-street">{{ copy.street }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="billing-street" v-model="form.billingAddress.street" name="billingStreet" type="text" autocomplete="billing address-line1" maxlength="120" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-street'])" :aria-describedby="describedBy('billing-street')">
+              <p v-if="errors['billing-street']" id="billing-street-error" class="field-error">{{ errors['billing-street'] }}</p>
+            </div>
+            <div class="field">
+              <label for="billing-house-number">{{ copy.houseNumber }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="billing-house-number" v-model="form.billingAddress.houseNumber" name="billingHouseNumber" type="text" autocomplete="off" maxlength="24" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-house-number'])" :aria-describedby="describedBy('billing-house-number')">
+              <p v-if="errors['billing-house-number']" id="billing-house-number-error" class="field-error">{{ errors['billing-house-number'] }}</p>
+            </div>
+            <div class="field field-full">
+              <label for="billing-address-line2">{{ copy.addressLine2 }} <span class="optional">({{ copy.optional }})</span></label>
+              <input id="billing-address-line2" v-model="form.billingAddress.addressLine2" name="billingAddressLine2" type="text" autocomplete="billing address-line2" maxlength="120" enterkeyhint="next" :aria-invalid="Boolean(errors['billing-address-line2'])" :aria-describedby="describedBy('billing-address-line2')">
+              <p v-if="errors['billing-address-line2']" id="billing-address-line2-error" class="field-error">{{ errors['billing-address-line2'] }}</p>
+            </div>
+            <div class="field">
+              <label for="billing-city">{{ copy.city }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="billing-city" v-model="form.billingAddress.city" name="billingCity" type="text" autocomplete="billing address-level2" maxlength="100" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-city'])" :aria-describedby="describedBy('billing-city')">
+              <p v-if="errors['billing-city']" id="billing-city-error" class="field-error">{{ errors['billing-city'] }}</p>
+            </div>
+            <div class="field">
+              <label for="billing-postal-code">{{ copy.postalCode }} <span class="optional">({{ copy.required }})</span></label>
+              <input id="billing-postal-code" v-model="form.billingAddress.postalCode" name="billingPostalCode" type="text" autocomplete="billing postal-code" inputmode="numeric" maxlength="6" enterkeyhint="next" required :aria-invalid="Boolean(errors['billing-postal-code'])" :aria-describedby="describedBy('billing-postal-code')">
+              <p v-if="errors['billing-postal-code']" id="billing-postal-code-error" class="field-error">{{ errors['billing-postal-code'] }}</p>
+            </div>
+            <div class="field field-full">
+              <label for="billing-country">{{ copy.country }} <span class="optional">({{ copy.required }})</span></label>
+              <select id="billing-country" v-model="form.billingAddress.countryCode" name="billingCountry" autocomplete="billing country" required :aria-invalid="Boolean(errors['billing-country'])" :aria-describedby="describedBy('billing-country')">
+                <option value="CZ">{{ copy.countryCZ }}</option>
+                <option value="SK">{{ copy.countrySK }}</option>
+              </select>
+              <p v-if="errors['billing-country']" id="billing-country-error" class="field-error">{{ errors['billing-country'] }}</p>
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="checkout-actions checkout-actions-end">
+          <button type="submit" class="primary-button" enterkeyhint="next">{{ copy.continueDelivery }}</button>
+        </div>
+      </form>
+    </template>
+  </div>
 </template>
