@@ -89,8 +89,9 @@ export default defineNuxtConfig({
     errorHandler: './server/utils/errorHandler',
     routeRules: {
       '/**': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy() } },
-      '/checkout': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy(true) } },
-      '/en/checkout': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy(true) } },
+      '/admin/login': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy('admin') } },
+      '/checkout': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy('checkout') } },
+      '/en/checkout': { headers: { ...BASE_SECURITY_HEADERS, 'Content-Security-Policy': contentSecurityPolicy('checkout') } },
       '/api/admin/**': { headers: { 'Cache-Control': 'no-store' } },
       '/api/orders': { headers: { 'Cache-Control': 'no-store' } },
       '/api/public/**': { headers: { 'Cache-Control': 'no-store' } },

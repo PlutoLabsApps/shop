@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, eq, lte, or, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm'
 import type { EmailType, Locale } from '../../shared/types/api'
 import { getDatabase, transaction, type DbExecutor } from '../database/client'
 import { emails, jobs, orderEvents, orders, shipments } from '../database/schema'
@@ -274,6 +274,49 @@ export function completeJob(jobId: string, workerId: string, leaseToken: string)
   })
 }
 
+function recordTerminalPreDispatchFailure(
+  executor: DbExecutor,
+  row: typeof jobs.$inferSelect,
+  safeError: string,
+  now: number,
+): void {
+  const payload = JSON.parse(row.payloadJson) as { orderId?: unknown, creationAttempt?: unknown }
+  if (typeof payload.orderId !== 'string' || !Number.isSafeInteger(payload.creationAttempt)) return
+  const creationAttempt = payload.creationAttempt as number
+  const shipment = executor.select().from(shipments).where(eq(shipments.orderId, payload.orderId)).get()
+  if (!shipment || shipment.creationAttempt !== creationAttempt || shipment.status !== 'pending' || shipment.packetaPacketId) return
+  const nextAttempt = creationAttempt + 1
+  const updated = executor.update(shipments).set({
+    status: 'not_created',
+    creationAttempt: nextAttempt,
+    safeError: safeError.slice(0, 500),
+    version: shipment.version + 1,
+    updatedAt: now,
+  }).where(and(
+    eq(shipments.id, shipment.id),
+    eq(shipments.version, shipment.version),
+    eq(shipments.creationAttempt, creationAttempt),
+    eq(shipments.status, 'pending'),
+    isNull(shipments.packetaPacketId),
+  )).run()
+  if (updated.changes !== 1) throw new Error('job_lease_lost')
+  executor.insert(orderEvents).values({
+    id: randomUUID(),
+    orderId: shipment.orderId,
+    actorType: 'system',
+    actorId: null,
+    eventType: 'packeta_creation_failed',
+    dataJson: JSON.stringify({
+      jobId: row.id,
+      shipmentId: shipment.id,
+      previousCreationAttempt: creationAttempt,
+      creationAttempt: nextAttempt,
+      safeError: safeError.slice(0, 500),
+    }),
+    createdAt: now,
+  }).run()
+}
+
 export function failOrdinaryJob(
   jobId: string,
   workerId: string,
@@ -289,6 +332,7 @@ export function failOrdinaryJob(
     const delay = RETRY_DELAYS_MS[Math.min(Math.max(row.attemptCount - 1, 0), RETRY_DELAYS_MS.length - 1)] ?? 60 * 60 * 1000
     const jitter = failed ? 0 : Math.round(delay * 0.1 * (Math.random() * 2 - 1))
     const now = Date.now()
+    if (failed && row.type === 'create_packet') recordTerminalPreDispatchFailure(getDatabase(), row, safeError, now)
     const updated = getDatabase().update(jobs).set({
       status: failed ? 'failed' : 'queued',
       resultCode: failed ? safeError.slice(0, 128) : null,
