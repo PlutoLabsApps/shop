@@ -65,3 +65,12 @@ Owned by `ContactBillingStep.vue` (no changes needed to server order payloads):
   - Google choice success (mocked GIS + userinfo + People responses via CDP interception with `Page.setBypassCSP`) prefilling editable fields; delayed response keeps button disabled then completes; failure/cancel shows retry and guest actions and guest path still completes; session storage contains no Google token outside the Google session key; sign-out preserves typed field values.
   - `/admin/login` and `/admin/orders` render without storefront sidebar or menu button.
   - Static preview (`npm run generate`) renders with preview notice and no broken chrome.
+
+## 7. Verification results (2026-12-28)
+
+- Typecheck (`nuxi typecheck` with local devDependencies via `npm ci`): zero errors in owned files; the same 10 pre-existing `server/services/*` errors occur on base commit `5c1dfd8`.
+- Builds: `npm run build` (20 prerendered routes) and `npm run generate` both pass. Static output served over local HTTP verified in Chromium with zero page errors and preview notice intact.
+- Real Chromium (161) browser evidence: 132/132 checks pass in the main suite plus 8/8 viewer geometry/drawer checks at desktop `1440x900` and mobile `390x844`, and drawer/overflow checks at `320x740`.
+- Real server order flow: three guest orders (Z-Box `packeta_box` 79 CZK shipping, branch `packeta_branch` 89 CZK, home `packeta_address` 119 CZK) and one Google-mode order persisted to SQLite and redirected to protected order confirmation pages. Server 3 orders/minute per-IP `order_create` rate limit was observed working as designed during combined testing.
+- Google OAuth isolated tests used Chrome CDP `Page.setBypassCSP` and Playwright request interception of GIS script, userinfo, tokeninfo, and People endpoints (with CORS preflight handling): delayed login loading state, profile and address/phone prefill, manual edit preservation on retry, tokenless mode persistence, absence of token in checkout storage and order payload/headers, Google sign-out preserving typed fields, and failure alert offering retry and guest continuation all pass. Live external Google OAuth and CSP on `/checkout` remain owned by M14 and are deferred to post-M14 integration.
+- Modern Web Guidance (`navigation-drawer`, `navbar`, `dialog`, `forms`) informed the single navigation tree, non-popover dual sidebar/drawer modality with `inert` background and explicit Tab/Shift+Tab wrap, visible labels, button types, and focus placement on step and mode transitions.

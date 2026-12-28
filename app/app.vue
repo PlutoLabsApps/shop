@@ -48,9 +48,28 @@ function closeDrawer(restoreFocus = true): void {
 }
 
 function onDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && drawerOpen.value) {
+  if (!drawerOpen.value) return
+  if (event.key === 'Escape') {
     event.preventDefault()
     closeDrawer(true)
+    return
+  }
+  if (event.key === 'Tab') {
+    const sidebar = document.getElementById('shop-sidebar')
+    if (!sidebar) return
+    const focusable = Array.from(sidebar.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+      .filter((element) => element.offsetParent !== null)
+    if (!focusable.length) return
+    const first = focusable[0]!
+    const last = focusable[focusable.length - 1]!
+    const active = document.activeElement as HTMLElement | null
+    if (event.shiftKey && (active === first || !sidebar.contains(active))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (active === last || !sidebar.contains(active))) {
+      event.preventDefault()
+      first.focus()
+    }
   }
 }
 
