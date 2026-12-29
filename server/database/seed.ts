@@ -61,6 +61,7 @@ export function seedDatabase(): void {
       for (const colour of CATALOG_VARIANTS) {
         const id = modelId === 'air-13-m2' ? colour.id : stableUuid(`${modelId}:${colour.colourId}`)
         const available = true
+        const currentPriceMinor = Math.floor(colour.currentPriceMinor / 100) * 100
         tx.insert(variants).values({
           id,
           productId: CATALOG_PRODUCT.id,
@@ -69,7 +70,7 @@ export function seedDatabase(): void {
           swatch: colour.swatch,
           available,
           listPriceMinor: colour.listPriceMinor,
-          currentPriceMinor: colour.currentPriceMinor,
+          currentPriceMinor,
           currency: 'CZK',
           weightGrams: configuredWeight,
           maxQuantity: 10,
@@ -81,7 +82,7 @@ export function seedDatabase(): void {
           set: {
             available,
             listPriceMinor: colour.listPriceMinor,
-            currentPriceMinor: colour.currentPriceMinor,
+            currentPriceMinor,
             weightGrams: configuredWeight,
             maxQuantity: 10,
             sortOrder,

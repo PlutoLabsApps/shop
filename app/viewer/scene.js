@@ -223,7 +223,7 @@ function updateProductDefinition(outline) {
 
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
 } catch {
   showFailure('webglError');
   window.__viewer = {
@@ -413,6 +413,8 @@ function bootViewer(rendererInstance) {
   let fibreRenderQueued = false;
   let animationStarted = false;
   let uiSuspended = false;
+  let sceneDirty = true;
+  let stageVisible = true;
   let qualityReduced = false;
   let frameEMA = 1 / 60;
   let frameCount = 0;
@@ -443,6 +445,7 @@ function bootViewer(rendererInstance) {
   let renderedFinishLayout = null;
   let lastMacbookFinishSwitchMs = 0;
   const layoutTextureCache = new Map();
+  const fibreMaskCache = new Map();
   const panelCache = new Map();
   let lastLayoutSwitchMs = 0;
 
@@ -474,6 +477,7 @@ function bootViewer(rendererInstance) {
       }
     }
     renderer.shadowMap.needsUpdate = true;
+    sceneDirty = true;
   }
 
   function updateStudioGround() {
@@ -564,6 +568,7 @@ function bootViewer(rendererInstance) {
     );
     stickerLayer.rotation.set(0, Math.PI * turn * rotationScale, 0);
     renderer.shadowMap.needsUpdate = true;
+    sceneDirty = true;
     stickerLayer.traverse((object) => {
       if (object.isInstancedMesh) object.visible = materialState.fibresVisible && progress > 0.015;
     });
@@ -661,6 +666,7 @@ function bootViewer(rendererInstance) {
     });
     if (appliedToMacBook) syncAppliedSticker(activeAppliedSticker);
     renderer.shadowMap.needsUpdate = true;
+    sceneDirty = true;
     if (renderNow && captureMode) render();
   }
 
@@ -717,10 +723,12 @@ function bootViewer(rendererInstance) {
       }
     });
     renderer.shadowMap.needsUpdate = true;
+    sceneDirty = true;
     if (captureMode && renderNow) render();
   }
 
   function brushFibres(event) {
+    if (appliedBusy) return false;
     const appliedInteraction = appliedToMacBook && activeAppliedSticker && !appliedBusy;
     const standaloneInteraction = !appliedToMacBook && separated && layerProgress >= 0.985;
     if ((!appliedInteraction && !standaloneInteraction) || event.pointerType !== 'mouse') return false;
@@ -796,6 +804,7 @@ function bootViewer(rendererInstance) {
       }
     });
     renderer.shadowMap.needsUpdate = true;
+    sceneDirty = true;
     if (captureMode && !fibreRenderQueued) {
       fibreRenderQueued = true;
       requestAnimationFrame(() => {
@@ -925,13 +934,14 @@ function bootViewer(rendererInstance) {
 
   function render() {
     renderer.render(scene, camera);
+    sceneDirty = false;
   }
 
   function animate() {
     const dt = Math.min(clock.getDelta(), 0.08);
-    // Checkout routes keep the configured scene alive without spending GPU time
-    // on an invisible canvas. Resume without a large simulation time jump.
-    if (uiSuspended) return;
+    // Checkout routes and off-screen viewer positions keep the configured scene
+    // alive without spending GPU time on an invisible canvas.
+    if (uiSuspended || !stageVisible) return;
     frameEMA = frameEMA * 0.96 + dt * 0.04;
     frameCount += 1;
 
@@ -959,6 +969,7 @@ function bootViewer(rendererInstance) {
     }
 
     if (transition) {
+      sceneDirty = true;
       const raw = Math.min((performance.now() - transition.start) / transition.duration, 1);
       const eased = 1 - Math.pow(1 - raw, 3);
       camera.position.lerpVectors(transition.from, transition.to, eased);
@@ -967,7 +978,7 @@ function bootViewer(rendererInstance) {
     }
 
     controls.update(dt);
-    render();
+    if (sceneDirty) render();
 
     if (!qualityReduced && frameCount > 180 && frameEMA > 0.028) {
       qualityReduced = true;
@@ -983,6 +994,7 @@ function bootViewer(rendererInstance) {
         }
       }
       renderer.shadowMap.needsUpdate = true;
+      sceneDirty = true;
     }
   }
 
@@ -993,7 +1005,7 @@ function bootViewer(rendererInstance) {
     renderer.setAnimationLoop(animate);
   }
 
-  function buildPanel(frontTexture, linerTexture, alcantaraTexture, alcantaraHeightTexture, alcantaraRoughnessTexture, sololitInnerTexture, sololitLaserHeightTexture, fibreMask) {
+  async function buildPanel(frontTexture, linerTexture, alcantaraTexture, alcantaraHeightTexture, alcantaraRoughnessTexture, sololitInnerTexture, sololitLaserHeightTexture, fibreMask) {
     const coreShape = createDxfShape();
     const stickerShapes = createDxfStickerShapes();
     const boardFront = PRODUCT.totalDepth / 2;
@@ -1214,7 +1226,7 @@ function bootViewer(rendererInstance) {
       stickerLayer.add(back);
     });
 
-    const fibreResult = createAlcantaraFibres(alcantaraLayer, boardBack + surfaceOffset + 0.00012, alcantaraTexture, fibreParameterUniforms, napResponseUniforms, fibreMask);
+    const fibreResult = await createAlcantaraFibres(alcantaraLayer, boardBack + surfaceOffset + 0.00012, alcantaraTexture, fibreParameterUniforms, napResponseUniforms, fibreMask);
     fibreCount = fibreResult.count;
     fibreSystems = fibreResult.systems;
 
@@ -1231,19 +1243,28 @@ function bootViewer(rendererInstance) {
       sololitLayer.add(ply);
     });
 
-    const bounds = new THREE.Box3().setFromObject(product);
+    const bounds = new THREE.Box3().setFromObject(sololitLayer);
     const standaloneGroundY = -PRODUCT.height / 2 - 0.02;
     product.position.y = bounds.min.y < standaloneGroundY ? standaloneGroundY - bounds.min.y + 0.012 : 0;
     applyMaterialSettings(false);
     syncMaterialControls();
   }
 
-  function buildLayoutPanel(key, textures, fibreMask) {
-    activeLayoutKey = key;
+  async function buildLayoutPanel(key, textures, fibreMask) {
+    const previous = {
+      activeLayoutKey,
+      sololitLayer,
+      stickerLayer,
+      alcantaraLayer,
+      fibreSystems,
+      fibreCount,
+      alcantaraSurfaces,
+      alcantaraSubstrates,
+      fibreNormalField,
+    };
+    const previousLayerProgress = layerProgress;
     updateProductDefinition(MACBOOK_LAYOUTS[key].outline);
     updateStudioGround();
-    product.clear();
-    product.position.set(0, 0, 0);
     sololitLayer = new THREE.Group();
     sololitLayer.name = `Sololit board — ${MACBOOK_LAYOUTS[key].label}`;
     stickerLayer = new THREE.Group();
@@ -1253,7 +1274,6 @@ function bootViewer(rendererInstance) {
     alcantaraLayer.userData.paperIncluded = false;
     alcantaraLayer.userData.sololitIncluded = false;
     stickerLayer.add(alcantaraLayer);
-    product.add(sololitLayer, stickerLayer);
     fibreSystems = [];
     fibreCount = 0;
     alcantaraSurfaces = [];
@@ -1263,16 +1283,33 @@ function bootViewer(rendererInstance) {
     brushedFibres = 0;
     fibreInteractionDirty = false;
     layerProgress = 0;
-    buildPanel(
-      frontTexture,
-      linerTexture,
-      alcantaraTexture,
-      alcantaraHeightTexture,
-      alcantaraRoughnessTexture,
-      textures.sololitInnerTexture,
-      textures.sololitLaserHeightTexture,
-      fibreMask,
-    );
+    try {
+      await buildPanel(
+        frontTexture,
+        linerTexture,
+        alcantaraTexture,
+        alcantaraHeightTexture,
+        alcantaraRoughnessTexture,
+        textures.sololitInnerTexture,
+        textures.sololitLaserHeightTexture,
+        fibreMask,
+      );
+    } catch (error) {
+      activeLayoutKey = previous.activeLayoutKey;
+      sololitLayer = previous.sololitLayer;
+      stickerLayer = previous.stickerLayer;
+      alcantaraLayer = previous.alcantaraLayer;
+      fibreSystems = previous.fibreSystems;
+      fibreCount = previous.fibreCount;
+      alcantaraSurfaces = previous.alcantaraSurfaces;
+      alcantaraSubstrates = previous.alcantaraSubstrates;
+      fibreNormalField = previous.fibreNormalField;
+      layerProgress = previousLayerProgress;
+      updateProductDefinition(MACBOOK_LAYOUTS[previous.activeLayoutKey].outline);
+      updateStudioGround();
+      sceneDirty = true;
+      throw error;
+    }
     alcantaraLayer.userData.surfaceLinks = alcantaraSurfaces.map((surface) => [surface, surface]);
     alcantaraLayer.userData.fibreLinks = fibreSystems.map((system) => [system.mesh, system.mesh]);
     const record = {
@@ -1299,9 +1336,8 @@ function bootViewer(rendererInstance) {
     sololitLayer = record.sololitLayer;
     stickerLayer = record.stickerLayer;
     alcantaraLayer = record.alcantaraLayer;
-    // Background cache preparation may restore the active record while its real
-    // Alcantara is seated on the initially applied MacBook. Never pull it back
-    // into the hidden standalone panel during that warm-up.
+    // Restoring a record whose real Alcantara is currently seated on an applied
+    // MacBook must not pull it back into the hidden standalone panel.
     if (alcantaraLayer.parent !== stickerLayer && alcantaraLayer !== activeAppliedSticker) {
       stickerLayer.add(alcantaraLayer);
       alcantaraLayer.position.set(0, 0, 0);
@@ -1322,32 +1358,6 @@ function bootViewer(rendererInstance) {
     applyMaterialSettings(false);
     renderer.renderLists.dispose();
     syncMaterialControls();
-  }
-
-  function prewarmLayoutPanel(warmupTarget) {
-    camera.position.copy(positionForView('home'));
-    controls.target.copy(TARGET);
-    controls.update();
-    setMacroLighting(false);
-    // A tiny off-screen frame compiles both physical and depth shaders and
-    // uploads the complete instance buffers without drawing the full pile.
-    studioKey.shadow.mapSize.set(32, 32);
-    if (studioKey.shadow.map) {
-      studioKey.shadow.map.dispose();
-      studioKey.shadow.map = null;
-    }
-    fibreSystems.forEach((system) => {
-      system.mesh.count = 1;
-      system.mesh.visible = true;
-      system.mesh.castShadow = true;
-      system.mesh.receiveShadow = true;
-    });
-    renderer.shadowMap.needsUpdate = true;
-    const previousTarget = renderer.getRenderTarget();
-    renderer.setRenderTarget(warmupTarget);
-    render();
-    renderer.setRenderTarget(previousTarget);
-    applyMaterialSettings(false);
   }
 
   function syncAppliedSticker(group) {
@@ -1470,6 +1480,13 @@ function bootViewer(rendererInstance) {
       object.receiveShadow = true;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       for (const material of materials) {
+        // Tiny opaque-backed trim pieces declare KHR_materials_transmission, which
+        // otherwise forces Three.js to render the entire scene (including millions
+        // of fibre triangles) a second time into a transmission target every frame.
+        if (material.transmission > 0) {
+          material.transmission = 0;
+          material.needsUpdate = true;
+        }
         const isSpeakerGrille = (key === 'pro-14-m1-pro' && material.name === 'sccsZdYMrCQswJK')
           || (key === 'pro-16-m1-pro' && material.name === 'fNHiBfcxHUJCahl');
         if (material.color && !seenMaterials.has(material)) {
@@ -1587,12 +1604,13 @@ function bootViewer(rendererInstance) {
     model.blackEnclosureMaterialCount = blackEnclosureMaterials.size;
     model.blackEnclosureColours = [...blackEnclosureMaterials].map((material) => material.color.toArray());
     if (activeAppliedSticker && activeLayoutKey === key) activeAppliedSticker.userData.macbookFinish = finish;
+    sceneDirty = true;
     // Colour, metalness and roughness do not alter the enclosure silhouette.
     // Reuse the current shadow map instead of redrawing the full fibre pile.
     return model;
   }
 
-  function prewarmMacbookModel(model) {
+  async function prewarmMacbookModel(model) {
     if (warmedMacbooks.has(model.cacheKey)) return;
     if (!macbookWarmupScene) {
       macbookWarmupScene = new THREE.Scene();
@@ -1627,6 +1645,7 @@ function bootViewer(rendererInstance) {
     warmCamera.lookAt(target);
     const previousTarget = renderer.getRenderTarget();
     try {
+      await renderer.compileAsync(macbookWarmupScene, warmCamera);
       renderer.shadowMap.needsUpdate = true;
       renderer.setRenderTarget(macbookWarmupTarget);
       renderer.render(macbookWarmupScene, warmCamera);
@@ -1684,9 +1703,9 @@ function bootViewer(rendererInstance) {
     const cacheKey = macbookCacheKey(key, finish);
     if (!macbookCache.has(cacheKey)) {
       const request = macbookLoader.loadAsync(variant.model)
-        .then((gltf) => {
+        .then(async (gltf) => {
           const prepared = prepareMacbook(gltf.scene, key);
-          prewarmMacbookModel(prepared);
+          await prewarmMacbookModel(prepared);
           resolvedMacbooks.delete(cacheKey);
           resolvedMacbooks.set(cacheKey, prepared);
           pruneMacbookCache();
@@ -1733,6 +1752,7 @@ function bootViewer(rendererInstance) {
       state.lastFrame = now;
       return;
     }
+    sceneDirty = true;
     // Preserve every named stage after a long GPU frame or a paused tab.
     // The shortest removal stage spans 10% of the timeline, so a 1/12 cap
     // guarantees that even a slow renderer presents it before completion.
@@ -2198,31 +2218,30 @@ function bootViewer(rendererInstance) {
 
   async function setLayout(key) {
     if (!MACBOOK_LAYOUTS[key]) throw new RangeError(`Unknown MacBook layout: ${key}`);
-    const record = panelCache.get(key);
-    if (!record) {
-      layoutStatus.textContent = viewerMessages.layoutCache;
-      return false;
-    }
     if (key === activeLayoutKey) {
       layoutStatus.textContent = '';
       syncLayoutControls();
       return true;
     }
+    if (appliedBusy) return false;
 
     const switchStarted = performance.now();
     const restoreView = currentView || 'home';
     const restoreMacro = viewerRoot.classList.contains('macro-view');
     const restoreProgress = layerProgress;
     const targetFinish = selectedMacbookFinishes.get(key);
-    if (appliedToMacBook) {
-      appliedBusy = true;
-      layoutStatus.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS[key].label });
-      syncModeControls();
-    }
+    appliedBusy = true;
+    layoutStatus.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS[key].label });
+    syncModeControls();
     try {
-      // Load the matching MacBook before replacing the currently visible one.
-      // Resolved cache records take the same synchronous path as panel swaps.
-      const model = appliedToMacBook ? await loadMacbook(key, targetFinish) : null;
+      // Alternate layouts, fibre masks and MacBook models are fetched and built
+      // on demand so first paint is never held hostage to the other variants.
+      const modelPromise = appliedToMacBook ? loadMacbook(key, targetFinish) : Promise.resolve(null);
+      const recordPromise = panelCache.get(key)
+        ? Promise.resolve(panelCache.get(key))
+        : Promise.all([layoutTextures(key), loadLayoutFibreMask(key)])
+          .then(([textures, fibreMask]) => buildLayoutPanel(key, textures, fibreMask));
+      const [model, record] = await Promise.all([modelPromise, recordPromise]);
       transition = null;
       layerTransition = null;
       setRotating(false, false);
@@ -2245,15 +2264,17 @@ function bootViewer(rendererInstance) {
       layoutStatus.textContent = '';
       macbookColourStatus.textContent = '';
       lastLayoutSwitchMs = performance.now() - switchStarted;
+      sceneDirty = true;
+      render();
       return true;
     } catch {
       layoutStatus.textContent = viewerMessages.layoutError;
+      syncLayoutControls();
+      sceneDirty = true;
       return false;
     } finally {
-      if (appliedToMacBook) {
-        appliedBusy = false;
-        syncModeControls();
-      }
+      appliedBusy = false;
+      syncModeControls();
     }
   }
 
@@ -2273,35 +2294,38 @@ function bootViewer(rendererInstance) {
   manager.onProgress = (_url, loaded, total) => {
     if (!failed && total > 0) setLoadingProgress((loaded / total) * 85);
   };
+  function loadLayoutFibreMask(key) {
+    if (!fibreMaskCache.has(key)) {
+      const pending = loadFibreMask(MACBOOK_LAYOUTS[key].fibreMask);
+      fibreMaskCache.set(key, pending);
+      pending.catch(() => {
+        if (fibreMaskCache.get(key) === pending) fibreMaskCache.delete(key);
+      });
+    }
+    return fibreMaskCache.get(key);
+  }
+
   manager.onLoad = async () => {
     if (failed) return;
     setLoadingProgress(90);
     loadingTitle.textContent = viewerMessages.preparingProduct;
     layoutTextureCache.set('air-13-m2', { sololitInnerTexture, sololitLaserHeightTexture });
-    const keys = Object.keys(MACBOOK_LAYOUTS);
-    // Start every small mask and texture request immediately, but do not hold
-    // the default product hostage to the alternate layouts' network transfers.
-    const texturePromises = new Map(keys.map((key) => [key, layoutTextures(key)]));
-    const fibreMaskPromises = new Map(keys.map((key) => [key, loadFibreMask(MACBOOK_LAYOUTS[key].fibreMask)]));
-    [...texturePromises.values(), ...fibreMaskPromises.values()].forEach((promise) => promise.catch(() => {}));
     window.__LAYOUTS_READY__ = false;
     window.__MACBOOKS_READY__ = false;
-    const warmupTarget = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true });
     try {
       loadingDetail.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS['air-13-m2'].label });
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      const fibreMask = await fibreMaskPromises.get('air-13-m2');
-      buildLayoutPanel('air-13-m2', await texturePromises.get('air-13-m2'), fibreMask);
-      prewarmLayoutPanel(warmupTarget);
+      const fibreMask = await loadLayoutFibreMask('air-13-m2');
+      const initialRecord = await buildLayoutPanel('air-13-m2', await layoutTextures('air-13-m2'), fibreMask);
+      activateLayoutPanel(initialRecord);
       setLoadingProgress(95);
     } catch {
-      warmupTarget.dispose();
       failed = true;
       showFailure('webglError');
       return;
     }
 
-    activateLayoutPanel(panelCache.get('air-13-m2'));
+    layoutsReady = true;
     syncLayoutControls();
     currentView = 'home';
     if (params.get('view') === 'fibres') {
@@ -2319,70 +2343,10 @@ function bootViewer(rendererInstance) {
     await finishLoadingProgress();
     loading.classList.add('done');
     window.__SCENE_READY__ = true;
+    syncModeControls();
     startAnimation();
-
-    // Finish the other panels off-screen after the first usable frame. Every
-    // build temporarily owns the shared scene helpers, so restore the complete
-    // live state before yielding back to the user.
-    try {
-      for (const key of keys.slice(1)) {
-        layoutStatus.textContent = viewerText(viewerMessages.building, { label: MACBOOK_LAYOUTS[key].label });
-        const textures = await texturePromises.get(key);
-        const fibreMask = await fibreMaskPromises.get(key);
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        const snapshot = {
-          record: panelCache.get(activeLayoutKey),
-          cameraPosition: camera.position.clone(),
-          controlTarget: controls.target.clone(),
-          autoRotate: controls.autoRotate,
-          layerProgress,
-          macro: viewerRoot.classList.contains('macro-view'),
-          brushedFibres,
-          fibreInteractionDirty,
-          lastFibrePoint,
-          pointerStart,
-        };
-        controls.autoRotate = false;
-        buildLayoutPanel(key, textures, fibreMask);
-        prewarmLayoutPanel(warmupTarget);
-        activateLayoutPanel(snapshot.record);
-        layerProgress = snapshot.layerProgress;
-        applyLayerSeparation(layerProgress);
-        camera.position.copy(snapshot.cameraPosition);
-        controls.target.copy(snapshot.controlTarget);
-        controls.update();
-        controls.autoRotate = snapshot.autoRotate && !reducedMotion;
-        setMacroLighting(snapshot.macro, snapshot.macro ? snapshot.controlTarget : TARGET);
-        brushedFibres = snapshot.brushedFibres;
-        fibreInteractionDirty = snapshot.fibreInteractionDirty;
-        lastFibrePoint = snapshot.lastFibrePoint;
-        pointerStart = snapshot.pointerStart;
-      }
-      warmupTarget.dispose();
-      syncLayoutControls();
-      layoutStatus.textContent = '';
-      layoutsReady = true;
-      syncModeControls();
-      window.__LAYOUTS_READY__ = true;
-    } catch {
-      warmupTarget.dispose();
-      failed = true;
-      layoutStatus.textContent = viewerMessages.alternateLayoutError;
-      return;
-    }
-
-    // Models are intentionally outside the startup critical path. Cache their
-    // measured placements while the already interactive panel viewer is idle.
-    for (const key of keys) {
-      try {
-        await loadMacbook(key, MACBOOK_LAYOUTS[key].defaultFinish);
-      } catch {
-        // A later Apply action retries the same model without affecting panels.
-      }
-    }
-    window.__MACBOOKS_READY__ = keys.every((key) => resolvedMacbooks.has(
-      macbookCacheKey(key, MACBOOK_LAYOUTS[key].defaultFinish),
-    ));
+    window.__LAYOUTS_READY__ = true;
+    window.__MACBOOKS_READY__ = resolvedMacbooks.size > 0;
   };
   manager.onError = () => {
     failed = true;
@@ -2491,6 +2455,9 @@ function bootViewer(rendererInstance) {
     if (rotating) setRotating(false);
     currentView = null;
     updateActiveView(null);
+  });
+  controls.addEventListener('change', () => {
+    sceneDirty = true;
   });
 
   function hitProduct(event) {
@@ -2622,6 +2589,14 @@ function bootViewer(rendererInstance) {
       render();
     });
     stageResizeObserver.observe(stage);
+  }
+
+  if (typeof IntersectionObserver !== 'undefined') {
+    const stageVisibilityObserver = new IntersectionObserver((entries) => {
+      stageVisible = entries[entries.length - 1]?.isIntersecting ?? true;
+      if (stageVisible) sceneDirty = true;
+    });
+    stageVisibilityObserver.observe(stage);
   }
 
   renderer.domElement.addEventListener('webglcontextlost', (event) => {
@@ -2771,6 +2746,7 @@ function bootViewer(rendererInstance) {
       if (!uiSuspended) {
         clock.getDelta();
         renderer.shadowMap.needsUpdate = true;
+        sceneDirty = true;
       }
     },
     zoom,
@@ -3187,7 +3163,7 @@ function injectFibreDeformation(shader, correctNormals, parameterUniforms, respo
   `);
 }
 
-function createAlcantaraFibres(parent, surfaceZ, alcantaraTexture, parameterUniforms, responseUniforms, acceptanceMask) {
+async function createAlcantaraFibres(parent, surfaceZ, alcantaraTexture, parameterUniforms, responseUniforms, acceptanceMask) {
   const sampleCanvas = document.createElement('canvas');
   sampleCanvas.width = sampleCanvas.height = 512;
   const sampleContext = sampleCanvas.getContext('2d', { willReadFrequently: true });
@@ -3273,6 +3249,9 @@ function createAlcantaraFibres(parent, surfaceZ, alcantaraTexture, parameterUnif
 
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
+      if (row * columns + column > 0 && (row * columns + column) % 2 === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
       const random = createSeededRandom(0xA1C47A + row * 7919 + column * 104729);
       const sectorGeometry = geometry.clone();
       const bendAttribute = new THREE.InstancedBufferAttribute(new Float32Array(fibresPerChunk * 2), 2);

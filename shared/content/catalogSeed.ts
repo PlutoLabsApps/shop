@@ -24,11 +24,11 @@ export const CATALOG_PRODUCT = {
 } as const
 
 export const CATALOG_VARIANTS = [
-  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1101', colourId: 'silver', swatch: '#abb0b5', listPriceMinor: 59900, currentPriceMinor: 29950, labels: { cs: 'Stříbrná', en: 'Silver' } },
-  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1102', colourId: 'charcoal', swatch: '#50534f', listPriceMinor: 59900, currentPriceMinor: 29950, labels: { cs: 'Antracitová', en: 'Charcoal' } },
-  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1103', colourId: 'pearl', swatch: '#e1d7c8', listPriceMinor: 59900, currentPriceMinor: 29950, labels: { cs: 'Perleťová', en: 'Pearl' } },
+  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1101', colourId: 'silver', swatch: '#abb0b5', listPriceMinor: 59900, currentPriceMinor: 29900, labels: { cs: 'Stříbrná', en: 'Silver' } },
+  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1102', colourId: 'charcoal', swatch: '#50534f', listPriceMinor: 59900, currentPriceMinor: 29900, labels: { cs: 'Antracitová', en: 'Charcoal' } },
+  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1103', colourId: 'pearl', swatch: '#e1d7c8', listPriceMinor: 59900, currentPriceMinor: 29900, labels: { cs: 'Perleťová', en: 'Pearl' } },
   { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1104', colourId: 'sand', swatch: '#e8d1ba', listPriceMinor: 59900, currentPriceMinor: 59900, labels: { cs: 'Písková', en: 'Sand' } },
-  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1105', colourId: 'burgundy', swatch: '#a8425d', listPriceMinor: 59900, currentPriceMinor: 29950, labels: { cs: 'Vínová', en: 'Burgundy' } },
+  { id: '0c6a8c58-1b63-45de-bf65-c8a6822b1105', colourId: 'burgundy', swatch: '#a8425d', listPriceMinor: 59900, currentPriceMinor: 29900, labels: { cs: 'Vínová', en: 'Burgundy' } },
 ] as const
 
 export const DEFAULT_VARIANT_WEIGHT_GRAMS = 100

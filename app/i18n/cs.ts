@@ -8,7 +8,7 @@ export const cs = {
   menuNavigation: 'Navigace obchodu',
   configurator: 'Konfigurátor',
   trackOrder: 'Sledování objednávky',
-  footerCredit: 'E-shop s láskou vyvíjel Pluto Labs.',
+  footerCredit: 'E-shop s láskou vyvíjelo Pluto Labs.',
   cart: 'Košík',
   saleDiscountLabel: 'Sleva 50 %',
   account: 'Účet',

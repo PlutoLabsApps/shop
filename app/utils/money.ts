@@ -6,5 +6,5 @@ export function formatMoney(money: Money, locale: Locale): string {
     currency: money.currency,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(Math.floor(money.amountMinor / 100))
+  }).format(money.amountMinor / 100)
 }
