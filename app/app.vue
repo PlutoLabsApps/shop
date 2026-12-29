@@ -7,6 +7,16 @@ const hasVisitedViewer = ref(isViewer.value)
 const { restoreSession } = useGoogleAuth()
 const { t } = useLocale(true)
 const skipTarget = ref('#page-heading')
+function animatePageContent(): void {
+  if (typeof route.meta.viewTransition === 'object' && route.meta.viewTransition.enabled === false) return
+  if ((document as Partial<Document>).startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const page = Array.from(document.querySelectorAll<HTMLElement>('.shop-shell-main > main'))
+    .find((element) => getComputedStyle(element).display !== 'none')
+  page?.animate([
+    { opacity: 0, transform: 'translateY(14px)' },
+    { opacity: 1, transform: 'translateY(0)' },
+  ], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' })
+}
 
 watch(isViewer, (viewing) => {
   if (viewing) hasVisitedViewer.value = true
@@ -31,6 +41,8 @@ async function focusPageHeading(preventScroll = true): Promise<void> {
 watch(() => route.fullPath, () => {
   void focusPageHeading()
 }, { flush: 'post' })
+
+useNuxtApp().hook('page:finish', animatePageContent)
 
 onMounted(() => {
   void restoreSession()

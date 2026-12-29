@@ -27,8 +27,12 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-12-01',
   ssr: true,
   devtools: { enabled: false },
+  experimental: {
+    viewTransition: true,
+  },
   app: {
     baseURL: '/',
+    viewTransition: true,
     head: {
       htmlAttrs: { lang: 'cs', style: 'color-scheme: only light; background-color: #ffffff;' },
       title: 'Sololit Panel — Interactive 3D',

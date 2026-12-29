@@ -113,10 +113,17 @@ const purchaseErrorMessage = computed(() => {
 })
 
 const viewerRoot = ref<HTMLElement | null>(null)
+const showSlowLoadReload = ref(false)
+let slowLoadTimer: ReturnType<typeof setTimeout> | undefined
+let loadingObserver: MutationObserver | null = null
 let busyObserver: MutationObserver | null = null
 let colourHandler: ((event: Event) => void) | null = null
 let motionQuery: MediaQueryList | null = null
 let motionHandler: ((event: MediaQueryListEvent) => void) | null = null
+
+function reloadPage(): void {
+  window.location.reload()
+}
 
 function localizeScene(): void {
   window.__viewer?.setLocale?.(viewerMessages[locale.value])
@@ -138,6 +145,22 @@ onMounted(async () => {
   motionHandler = (event) => window.__viewer?.setReducedMotion?.(event.matches)
   motionQuery.addEventListener('change', motionHandler)
 
+  const loadingScreen = document.getElementById('loading')
+  if (loadingScreen && !loadingScreen.classList.contains('done') && !loadingScreen.classList.contains('failed')) {
+    slowLoadTimer = setTimeout(() => {
+      if (!loadingScreen.classList.contains('done') && !loadingScreen.classList.contains('failed')) {
+        showSlowLoadReload.value = true
+      }
+    }, 10000)
+    loadingObserver = new MutationObserver(() => {
+      if (loadingScreen.classList.contains('done') || loadingScreen.classList.contains('failed')) {
+        clearTimeout(slowLoadTimer)
+        showSlowLoadReload.value = false
+      }
+    })
+    loadingObserver.observe(loadingScreen, { attributes: true, attributeFilter: ['class'] })
+  }
+
   await import('~/viewer/scene.js')
   localizeScene()
   const stats = window.__viewer?.getStats?.()
@@ -155,6 +178,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (colourHandler) window.removeEventListener('alcantara-colour-change', colourHandler)
+  clearTimeout(slowLoadTimer)
+  loadingObserver?.disconnect()
   busyObserver?.disconnect()
   if (motionQuery && motionHandler) motionQuery.removeEventListener('change', motionHandler)
 })
@@ -303,7 +328,12 @@ onBeforeUnmount(() => {
     <div id="loading" role="status" aria-live="polite">
       <p class="loading-percentage" id="loading-percentage">0%</p>
       <div class="loading-copy"><p class="loading-title" id="loading-title">{{ t('viewerPreparingProduct') }}</p><p class="loading-detail" id="loading-detail" /></div>
-      <div class="progress" id="progress" aria-hidden="true" />
+      <div class="loading-progress-wrap">
+        <div class="progress" id="progress" aria-hidden="true" />
+        <div class="loading-reload-slot">
+          <button v-show="showSlowLoadReload" id="loading-reload" type="button" class="text-button" @click="reloadPage">{{ t('viewerReload') }}</button>
+        </div>
+      </div>
     </div>
   </main>
 </template>

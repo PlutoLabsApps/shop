@@ -106,6 +106,7 @@ export const cs = {
   viewerSeparatingFirst: 'Nejprve oddělujeme vrstvy.',
   viewerModelError: 'Model MacBooku se nepodařilo načíst. Zkuste to znovu.',
   viewerPreparingProduct: 'Připravujeme produkt',
+  viewerReload: 'Obnovit stránku',
   viewerBuilding: 'Vytváříme {label}.',
   viewerLayoutCache: 'Mezipaměť pro rychlé přepnutí modelu se stále připravuje.',
   viewerLayoutError: 'Odpovídající MacBook se nepodařilo načíst. Zkuste to znovu.',

@@ -37,7 +37,10 @@ const loadingScrollLock = {
 document.documentElement.style.overflow = 'hidden';
 document.body.style.overflow = 'hidden';
 function blockLoadingTabFocus(event) {
-  if (event.key === 'Tab') event.preventDefault();
+  if (event.key !== 'Tab') return;
+  const reloadButton = document.getElementById('loading-reload');
+  if (reloadButton && reloadButton.getClientRects().length > 0) return;
+  event.preventDefault();
 }
 document.addEventListener('keydown', blockLoadingTabFocus, true);
 function unlockLoadingScroll() {

@@ -108,6 +108,7 @@ export const en: Record<MessageKey, string> = {
   viewerSeparatingFirst: 'Separating the layers first.',
   viewerModelError: 'The MacBook model could not be loaded. Try again.',
   viewerPreparingProduct: 'Preparing the product',
+  viewerReload: 'Reload',
   viewerBuilding: 'Building {label}.',
   viewerLayoutCache: 'The instant-switch layout cache is still being prepared.',
   viewerLayoutError: 'The matching MacBook could not be loaded. Try again.',
