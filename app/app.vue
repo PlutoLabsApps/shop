@@ -45,12 +45,7 @@ onMounted(() => {
       <ShopTopbar v-if="hasStorefrontChrome" />
       <ViewerConfigurator v-if="isViewer || hasVisitedViewer" v-show="isViewer" />
       <NuxtPage />
-      <section v-if="isViewer" class="product-description" :aria-labelledby="'product-description-heading'">
-        <div class="product-description-inner">
-          <h2 id="product-description-heading" class="product-description-title">{{ t('productDescriptionHeading') }}</h2>
-          <p class="product-description-text">{{ t('productDescriptionPlaceholder') }}</p>
-        </div>
-      </section>
+      <ProductDescription v-if="isViewer" />
       <ShopFooter v-if="hasStorefrontChrome" />
     </div>
   </div>
