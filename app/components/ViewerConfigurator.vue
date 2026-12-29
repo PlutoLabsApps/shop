@@ -34,6 +34,77 @@ const modelOptions = computed(() => [
 })))
 const colourVariants = computed(() => variants.value.filter((variant) => variant.modelId === selectedModelId.value))
 const product = computed(() => catalog.value?.products[0])
+
+async function onAddToCart(): Promise<void> {
+  if (!await addToCart()) return
+  playAddToCartAnimation()
+}
+
+function playAddToCartAnimation(): void {
+  if (!import.meta.client) return
+  const source = document.getElementById('add-to-cart')
+  const target = document.querySelector<HTMLElement>('.shop-topbar-cart')
+  const targetIcon = target?.querySelector('svg') ?? target
+  const countBadge = target?.querySelector<HTMLElement>('.shop-topbar-cart-count')
+  if (!source || !target || !targetIcon) return
+
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (reduced) {
+    countBadge?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 260 })
+    return
+  }
+
+  const from = source.getBoundingClientRect()
+  const to = target.getBoundingClientRect()
+  const sx = from.left + from.width / 2
+  const sy = from.top + from.height / 2
+  const tx = to.left + to.width / 2
+  const ty = to.top + to.height / 2
+  const cx = (sx + tx) / 2
+  const cy = Math.min(sy, ty) - Math.min(220, Math.max(80, Math.abs(sx - tx) * 0.28))
+
+  const flyer = document.createElement('div')
+  flyer.className = 'fly-to-cart-badge'
+  flyer.style.backgroundColor = selectedVariant.value?.swatch || 'var(--ink)'
+  flyer.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M3 4h2l2.2 11.2a1.5 1.5 0 0 0 1.47 1.2h8.9a1.5 1.5 0 0 0 1.46-1.16L20.5 7H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="20" r="1.4" fill="currentColor"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor"/></svg>'
+  flyer.style.left = `${sx}px`
+  flyer.style.top = `${sy}px`
+  document.body.appendChild(flyer)
+
+  const points = Array.from({ length: 7 }, (_, i) => {
+    const t = i / 6
+    const x = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * tx
+    const y = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ty
+    const scale = 1 + Math.sin(t * Math.PI) * 0.35 - t * 0.45
+    return { transform: `translate(${x - sx}px, ${y - sy}px) translate(-50%, -50%) scale(${scale}) rotate(${t * 360}deg)` }
+  })
+
+  const flight = flyer.animate(points, { duration: 720, easing: 'cubic-bezier(.25,.6,.3,1)', fill: 'forwards' })
+  flight.onfinish = () => {
+    flyer.remove()
+    targetIcon.animate([
+      { transform: 'scale(1) rotate(0deg)' },
+      { transform: 'scale(1.32) rotate(-16deg)', offset: 0.35 },
+      { transform: 'scale(.92) rotate(6deg)', offset: 0.68 },
+      { transform: 'scale(1) rotate(0deg)' },
+    ], { duration: 420, easing: 'cubic-bezier(.2,.8,.3,1)' })
+    countBadge?.animate([
+      { transform: 'scale(1)' },
+      { transform: 'scale(1.55)', offset: 0.4 },
+      { transform: 'scale(1)' },
+    ], { duration: 420, easing: 'cubic-bezier(.2,.8,.3,1)' })
+  }
+  source.animate([
+    { transform: 'scale(1)' },
+    { transform: 'scale(.88)', offset: 0.3 },
+    { transform: 'scale(1)' },
+  ], { duration: 240, easing: 'ease-out' })
+}
+const discountPercent = computed(() => {
+  const variant = selectedVariant.value
+  if (!variant || variant.unitList.amountMinor <= 0) return 0
+  return Math.max(0, Math.round((1 - variant.unitCurrent.amountMinor / variant.unitList.amountMinor) * 100))
+})
 const controlsDisabled = computed(() => buyBusy.value || purchaseBusy.value || catalogPending.value || !selectedVariant.value?.available)
 const purchaseErrorMessage = computed(() => {
   if (!purchaseError.value) return ''
@@ -42,31 +113,17 @@ const purchaseErrorMessage = computed(() => {
   return t('errorValidation')
 })
 
-const mobileExpanded = ref(false)
 const viewerRoot = ref<HTMLElement | null>(null)
-const controlCard = ref<HTMLElement | null>(null)
-const sheetToggle = ref<HTMLButtonElement | null>(null)
-let cardResizeObserver: ResizeObserver | null = null
 let busyObserver: MutationObserver | null = null
 let colourHandler: ((event: Event) => void) | null = null
 let motionQuery: MediaQueryList | null = null
 let motionHandler: ((event: MediaQueryListEvent) => void) | null = null
-
-function updateSheetClearance(): void {
-  const root = viewerRoot.value
-  const card = controlCard.value
-  if (!root || !card) return
-  if (!mobileExpanded.value && sheetToggle.value?.offsetParent !== null) {
-    root.style.setProperty('--sheet-bar-height', `${Math.ceil(card.offsetHeight)}px`)
-  }
-}
 
 function localizeScene(): void {
   window.__viewer?.setLocale?.(viewerMessages[locale.value])
   window.__viewer?.setReducedMotion?.(motionQuery?.matches ?? false)
 }
 
-watch(mobileExpanded, () => nextTick(updateSheetClearance))
 watch(locale, async () => {
   await nextTick()
   localizeScene()
@@ -78,15 +135,9 @@ onMounted(async () => {
     selectColour(colour)
   }
   window.addEventListener('alcantara-colour-change', colourHandler)
-  window.addEventListener('resize', updateSheetClearance)
-  if (typeof ResizeObserver !== 'undefined' && controlCard.value) {
-    cardResizeObserver = new ResizeObserver(updateSheetClearance)
-    cardResizeObserver.observe(controlCard.value)
-  }
   motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
   motionHandler = (event) => window.__viewer?.setReducedMotion?.(event.matches)
   motionQuery.addEventListener('change', motionHandler)
-  updateSheetClearance()
 
   await import('~/viewer/scene.js')
   localizeScene()
@@ -105,9 +156,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (colourHandler) window.removeEventListener('alcantara-colour-change', colourHandler)
-  window.removeEventListener('resize', updateSheetClearance)
   busyObserver?.disconnect()
-  cardResizeObserver?.disconnect()
   if (motionQuery && motionHandler) motionQuery.removeEventListener('change', motionHandler)
 })
 </script>
@@ -117,24 +166,7 @@ onBeforeUnmount(() => {
     <h1 v-if="viewerActive" id="viewer-page-heading" class="sr-only" data-page-heading tabindex="-1">{{ t('homeHeading') }}</h1>
     <div id="stage" />
 
-    <aside id="control-card" ref="controlCard" :aria-label="t('configurationLabel')" :data-expanded="mobileExpanded ? 'true' : 'false'">
-      <button
-        ref="sheetToggle"
-        class="sheet-toggle"
-        type="button"
-        :aria-expanded="mobileExpanded"
-        aria-controls="card-options"
-        @click="mobileExpanded = !mobileExpanded"
-      >
-        <span class="sheet-grip" aria-hidden="true" />
-        <span class="sheet-toggle-row">
-          <span>{{ mobileExpanded ? t('hideOptions') : t('customize') }}</span>
-          <svg class="sheet-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-            <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </span>
-      </button>
-
+    <aside id="control-card" :aria-label="t('configurationLabel')">
       <PreviewNotice v-if="isPreview" :generated-at="generatedAt" />
       <div v-if="catalogError" class="status-danger" role="alert">
         <span>{{ t('catalogError') }}</span>
@@ -142,10 +174,10 @@ onBeforeUnmount(() => {
       </div>
 
       <div id="card-options" class="card-options">
-        <section class="card-section">
+        <section class="card-section model-section">
           <label class="card-label" for="layout-select">{{ t('modelLabel') }}</label>
           <div class="layout-select-wrap">
-            <select id="layout-select" v-model="selectedModelId" name="model" disabled @change="selectModel(selectedModelId)">
+            <select id="layout-select" v-model="selectedModelId" name="model" @change="selectModel(selectedModelId)">
               <option v-for="model in modelOptions" :key="model.id" :value="model.id" :disabled="!model.available">
                 {{ model.label }}<template v-if="!model.available">, {{ t('unavailableModel') }}</template>
               </option>
@@ -155,14 +187,12 @@ onBeforeUnmount(() => {
 
         <section class="card-section" id="macbook-colour-section" aria-labelledby="macbook-colour-heading">
           <h2 class="card-label" id="macbook-colour-heading">{{ t('macbookColour') }}</h2>
-          <output class="selected-colour-name" id="macbook-colour-value">{{ t('finishSilver') }}</output>
           <div class="colour-options" id="macbook-colour-options" role="radiogroup" :aria-label="t('macbookColour')" aria-busy="false" />
           <p class="sr-only" id="macbook-colour-status" role="status" aria-live="polite" />
         </section>
 
         <section class="card-section" aria-labelledby="colour-heading">
           <h2 class="card-label" id="colour-heading">{{ t('alcantaraColour') }}</h2>
-          <output class="selected-colour-name" id="colour-value">{{ selectedVariant?.colourLabel }}</output>
           <div id="alcantara-colour-options" class="colour-options" role="radiogroup" :aria-label="t('alcantaraColour')">
             <button
               v-for="variant in colourVariants"
@@ -179,7 +209,6 @@ onBeforeUnmount(() => {
               @click="selectColour(variant.colourId)"
             >
               <span class="colour-swatch" :style="{ '--swatch': variant.swatch }" aria-hidden="true" />
-              <span class="colour-option-check" aria-hidden="true">✓</span>
             </button>
           </div>
         </section>
@@ -194,7 +223,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <details class="viewer-accessibility-controls">
+      <details class="viewer-accessibility-controls" hidden>
         <summary>{{ t('viewerControls') }}</summary>
         <p class="viewer-description">{{ product?.description || t('viewerDescription') }}</p>
         <output id="view-status" class="sr-only" role="status" aria-live="polite" />
@@ -208,8 +237,6 @@ onBeforeUnmount(() => {
           <button data-view="back" type="button" aria-pressed="false">{{ t('viewerBack') }}</button>
           <button data-view="edge" type="button" aria-pressed="false">{{ t('viewerEdge') }}</button>
           <button id="reset" type="button">{{ t('viewerReset') }}</button>
-          <button id="zoom-in" type="button">{{ t('viewerZoomIn') }}</button>
-          <button id="zoom-out" type="button">{{ t('viewerZoomOut') }}</button>
           <button id="rotate" type="button" aria-pressed="false">{{ t('viewerRotate') }}</button>
           <button id="fibres" type="button">{{ t('viewerFibres') }}</button>
           <button id="material-settings" type="button" aria-expanded="false" aria-controls="material-panel">{{ t('viewerSettings') }}</button>
@@ -236,21 +263,47 @@ onBeforeUnmount(() => {
           <del v-if="selectedVariant && selectedVariant.unitList.amountMinor !== selectedVariant.unitCurrent.amountMinor" id="original-price">
             {{ formatMoney(selectedVariant.unitList, locale) }}
           </del>
+          <span v-if="discountPercent > 0" class="sale-discount-badge">-{{ discountPercent }}%</span>
         </div>
         <div class="purchase-actions">
-          <button class="buy-button add-button" id="add-to-cart" type="button" :disabled="controlsDisabled" @click="addToCart">
-            {{ purchaseBusy ? t('addingToCart') : t('addToCart') }}
+          <button class="buy-button add-button" id="add-to-cart" type="button" :disabled="controlsDisabled" :aria-label="purchaseBusy ? t('addingToCart') : t('addToCart')" :title="t('addToCart')" @click="onAddToCart">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <path d="M3 4h2l2.2 11.2a1.5 1.5 0 0 0 1.47 1.2h8.9a1.5 1.5 0 0 0 1.46-1.16L20.5 7H6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="9.5" cy="20" r="1.25" fill="currentColor" />
+              <circle cx="17.5" cy="20" r="1.25" fill="currentColor" />
+            </svg>
           </button>
           <button class="buy-button" id="buy-now" type="button" :disabled="controlsDisabled" @click="startBuy">
             {{ t('buyNow') }}
           </button>
         </div>
-        <p class="text-status status-success" role="status" aria-live="polite">{{ announcement }}</p>
+        <p class="sr-only" role="status" aria-live="polite">{{ announcement }}</p>
         <p v-if="purchaseErrorMessage" class="text-status status-danger" role="alert">{{ purchaseErrorMessage }}</p>
       </section>
     </aside>
 
+    <div class="viewer-zoom-controls" role="group" :aria-label="t('viewerControls')">
+      <span class="viewer-zoom-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" focusable="false">
+          <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+          <path d="m15.5 15.5 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </span>
+      <button id="zoom-in" class="viewer-zoom-button" type="button" :aria-label="t('viewerZoomIn')" :title="t('viewerZoomIn')">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+          <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </button>
+      <span class="viewer-zoom-divider" aria-hidden="true" />
+      <button id="zoom-out" class="viewer-zoom-button" type="button" :aria-label="t('viewerZoomOut')" :title="t('viewerZoomOut')">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+          <path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
     <div id="loading" role="status" aria-live="polite">
+      <p class="loading-percentage" id="loading-percentage">0%</p>
       <div class="loading-copy"><p class="loading-title" id="loading-title">{{ t('viewerPreparingProduct') }}</p><p class="loading-detail" id="loading-detail" /></div>
       <div class="progress" id="progress" aria-hidden="true" />
     </div>

@@ -4,7 +4,7 @@ export function formatMoney(money: Money, locale: Locale): string {
   return new Intl.NumberFormat(locale === 'cs' ? 'cs-CZ' : 'en-CZ', {
     style: 'currency',
     currency: money.currency,
-    minimumFractionDigits: money.amountMinor % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(money.amountMinor / 100)
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Math.floor(money.amountMinor / 100))
 }

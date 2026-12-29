@@ -37,7 +37,7 @@ export const PREVIEW_CATALOG = {
   product: CATALOG_PRODUCT,
   modelId: 'air-13-m2',
   modelLabel: { cs: 'MacBook Air 13 M2', en: 'MacBook Air 13 M2' },
-  unavailableModelIds: CATALOG_MODEL_IDS.filter((id) => id !== 'air-13-m2'),
+  unavailableModelIds: [],
   variants: CATALOG_VARIANTS,
   limits: CATALOG_LIMITS,
 } as const

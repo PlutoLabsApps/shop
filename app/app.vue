@@ -8,11 +8,6 @@ const { restoreSession } = useGoogleAuth()
 const { t } = useLocale(true)
 const skipTarget = ref('#page-heading')
 
-const drawerOpen = ref(false)
-const menuButton = ref<HTMLButtonElement | null>(null)
-const sidebarComponent = ref<{ focusClose: () => void } | null>(null)
-let desktopQuery: MediaQueryList | null = null
-
 watch(isViewer, (viewing) => {
   if (viewing) hasVisitedViewer.value = true
   if (import.meta.client) {
@@ -33,110 +28,30 @@ async function focusPageHeading(preventScroll = true): Promise<void> {
   heading.focus({ preventScroll })
 }
 
-function openDrawer(): void {
-  if (!hasStorefrontChrome.value || drawerOpen.value) return
-  drawerOpen.value = true
-  document.body.style.overflow = 'hidden'
-  void nextTick(() => sidebarComponent.value?.focusClose())
-}
-
-function closeDrawer(restoreFocus = true): void {
-  if (!drawerOpen.value) return
-  drawerOpen.value = false
-  document.body.style.overflow = ''
-  if (restoreFocus) void nextTick(() => menuButton.value?.focus({ preventScroll: true }))
-}
-
-function onDocumentKeydown(event: KeyboardEvent): void {
-  if (!drawerOpen.value) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeDrawer(true)
-    return
-  }
-  if (event.key === 'Tab') {
-    const sidebar = document.getElementById('shop-sidebar')
-    if (!sidebar) return
-    const focusable = Array.from(sidebar.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'))
-      .filter((element) => element.offsetParent !== null)
-    if (!focusable.length) return
-    const first = focusable[0]!
-    const last = focusable[focusable.length - 1]!
-    const active = document.activeElement as HTMLElement | null
-    if (event.shiftKey && (active === first || !sidebar.contains(active))) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && (active === last || !sidebar.contains(active))) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-}
-
-function onDesktopChange(event: MediaQueryListEvent): void {
-  if (event.matches) closeDrawer(false)
-}
-
 watch(() => route.fullPath, () => {
-  closeDrawer(false)
   void focusPageHeading()
 }, { flush: 'post' })
 
-watch(hasStorefrontChrome, (hasChrome) => {
-  if (!hasChrome) closeDrawer(false)
-})
-
 onMounted(() => {
-  desktopQuery = window.matchMedia('(min-width: 1024px)')
-  desktopQuery.addEventListener('change', onDesktopChange)
-  document.addEventListener('keydown', onDocumentKeydown)
   void restoreSession()
   void focusPageHeading()
-})
-
-onBeforeUnmount(() => {
-  desktopQuery?.removeEventListener('change', onDesktopChange)
-  document.removeEventListener('keydown', onDocumentKeydown)
-  if (import.meta.client) document.body.style.overflow = ''
 })
 </script>
 
 <template>
-  <div class="shop-shell" :class="{ 'is-viewer': isViewer, 'has-storefront-sidebar': hasStorefrontChrome }">
-    <template v-if="hasStorefrontChrome">
-      <ShopSidebar
-        ref="sidebarComponent"
-        :drawer-open="drawerOpen"
-        @close="closeDrawer(true)"
-        @navigate="closeDrawer(false)"
-      />
-      <div
-        v-if="drawerOpen"
-        class="shop-sidebar-backdrop"
-        aria-hidden="true"
-        @click="closeDrawer(true)"
-      />
-    </template>
-
-    <div class="shop-shell-main" :inert="drawerOpen ? true : undefined">
+  <div class="shop-shell" :class="{ 'is-viewer': isViewer, 'has-storefront-topbar': hasStorefrontChrome }">
+    <div class="shop-shell-main">
       <a class="skip-link" :href="skipTarget" @click.prevent="focusPageHeading(false)">{{ t('skipToContent') }}</a>
-      <div v-if="hasStorefrontChrome" class="shop-mobile-bar">
-        <button
-          ref="menuButton"
-          type="button"
-          class="shop-menu-button"
-          aria-controls="shop-sidebar"
-          :aria-expanded="drawerOpen"
-          :aria-label="t('menu')"
-          @click="openDrawer"
-        >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-            <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-          </svg>
-        </button>
-      </div>
+      <ShopTopbar v-if="hasStorefrontChrome" />
       <ViewerConfigurator v-if="isViewer || hasVisitedViewer" v-show="isViewer" />
       <NuxtPage />
+      <section v-if="isViewer" class="product-description" :aria-labelledby="'product-description-heading'">
+        <div class="product-description-inner">
+          <h2 id="product-description-heading" class="product-description-title">{{ t('productDescriptionHeading') }}</h2>
+          <p class="product-description-text">{{ t('productDescriptionPlaceholder') }}</p>
+        </div>
+      </section>
+      <ShopFooter v-if="hasStorefrontChrome" />
     </div>
   </div>
 </template>

@@ -15,7 +15,6 @@
 .account-choice-card:disabled{opacity:.6;cursor:wait}
 .account-choice-title{font-size:1rem;font-weight:600;line-height:1.4}
 .account-choice-desc{color:var(--muted);font-size:.875rem;line-height:1.6}
-.google-token-note{margin:0}
 .account-choice-error{padding:var(--space-4);border-left:3px solid var(--danger);background:var(--danger-surface);color:var(--danger)}
 .account-choice-error p{margin:0 0 var(--space-3);line-height:1.6}
 .account-choice-error-actions{display:flex;flex-wrap:wrap;gap:var(--space-3)}
@@ -104,3 +103,14 @@
   .review-item-heading>strong{display:block;margin-top:var(--space-2)}
 }
 @media(prefers-reduced-motion:reduce){.checkout-panel *{scroll-behavior:auto}}
+
+.account-choice{padding:0;border:0;background:transparent}
+.account-login-options{display:grid;max-width:32rem}
+.google-signin-button{display:flex;align-items:center;justify-content:center;gap:12px;min-height:48px;padding:10px 16px;border:1px solid #d4d4d0;border-radius:10px;background:#fff;color:#1f1f1c;font-size:15px;font-weight:400;line-height:1.2;cursor:pointer;transition:background-color .18s ease,border-color .18s ease}
+.google-signin-button:hover:not(:disabled){background:#fafaf9;border-color:#b8b8b2}
+.google-g-icon{width:20px;height:20px;flex-shrink:0}
+.login-divider{display:flex;align-items:center;gap:12px;margin:14px 0;color:#7a7a74;font-size:13px;line-height:1}
+.login-divider::before,.login-divider::after{content:"";height:1px;flex:1;background:#e4e4e0}
+.guest-continue-button{min-height:48px;padding:10px 16px;border:1px solid #1c1b19;border-radius:10px;background:#1c1b19;color:#fff;font-size:15px;font-weight:500;line-height:1.2;cursor:pointer;transition:background-color .18s ease}
+.guest-continue-button:hover:not(:disabled){background:#33322f}
+.google-signin-button:disabled,.guest-continue-button:disabled{opacity:.6;cursor:wait}

@@ -127,7 +127,6 @@ watch(() => cart.hydrated.value, (ready) => {
     <div class="shop-page checkout-shell">
       <header class="page-header">
         <h1 id="page-heading" class="page-heading" data-page-heading tabindex="-1">{{ copy.checkoutHeading }}</h1>
-        <p class="page-intro">{{ copy.checkoutIntro }}</p>
       </header>
 
       <template v-if="isPreview">

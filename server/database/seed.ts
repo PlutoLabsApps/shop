@@ -19,11 +19,11 @@ function stableUuid(value: string): string {
 }
 
 const MODEL_LABELS: Record<string, string> = {
-  'air-13-m2': 'MacBook Air 13 M2',
-  'air-15-m2': 'MacBook Air 15 M2',
-  'neo-2026': 'MacBook Neo 2026',
-  'pro-14-m1-pro': 'MacBook Pro 14 M1 Pro',
-  'pro-16-m1-pro': 'MacBook Pro 16 M1 Pro',
+  'air-13-m2': 'Macbook Air 13',
+  'air-15-m2': 'Macbook Air 15',
+  'neo-2026': 'Macbook Neo',
+  'pro-14-m1-pro': 'Macbook Pro 14',
+  'pro-16-m1-pro': 'Macbook Pro 16',
 }
 
 export function seedDatabase(): void {
@@ -60,7 +60,7 @@ export function seedDatabase(): void {
     for (const modelId of CATALOG_MODEL_IDS) {
       for (const colour of CATALOG_VARIANTS) {
         const id = modelId === 'air-13-m2' ? colour.id : stableUuid(`${modelId}:${colour.colourId}`)
-        const available = modelId === 'air-13-m2'
+        const available = true
         tx.insert(variants).values({
           id,
           productId: CATALOG_PRODUCT.id,

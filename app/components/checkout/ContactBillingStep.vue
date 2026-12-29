@@ -156,13 +156,6 @@ function chooseGuest(): void {
   void focusFormStart()
 }
 
-function openModeChoice(): void {
-  prefillStatus.value = null
-  googleFailed.value = false
-  choiceOpen.value = true
-  void nextTick(() => choiceHeading.value?.focus({ preventScroll: true }))
-}
-
 function closeChoice(): void {
   if (!accountMode.value) return
   choiceOpen.value = false
@@ -194,21 +187,26 @@ onMounted(() => {
 <template>
   <div class="contact-step">
     <section v-if="choiceOpen" class="account-choice" aria-labelledby="account-choice-heading">
-      <h3 id="account-choice-heading" ref="choiceHeading" class="account-choice-heading" tabindex="-1">{{ copy.choiceHeading }}</h3>
-      <p class="field-hint">{{ copy.choiceIntro }}</p>
+      <h3 id="account-choice-heading" ref="choiceHeading" class="sr-only" tabindex="-1">{{ copy.choiceHeading }}</h3>
 
-      <div class="account-choice-grid">
-        <button type="button" class="account-choice-card" :disabled="googleLoading" @click="runGoogleSignIn">
-          <span class="account-choice-title">{{ googleLoading ? copy.googlePrefillWorking : copy.googleSignInCard }}</span>
-          <span class="account-choice-desc">{{ copy.googleSignInCardDesc }}</span>
+      <div class="account-login-options">
+        <button type="button" class="google-signin-button" :disabled="googleLoading" @click="runGoogleSignIn">
+          <svg class="google-g-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+          </svg>
+          <span>{{ googleLoading ? copy.googlePrefillWorking : copy.googleSignInCard }}</span>
         </button>
-        <button type="button" class="account-choice-card" :disabled="googleLoading" @click="chooseGuest">
-          <span class="account-choice-title">{{ copy.guestChoiceCard }}</span>
-          <span class="account-choice-desc">{{ copy.guestChoiceCardDesc }}</span>
+
+        <div class="login-divider" aria-hidden="true"><span>{{ copy.orLabel }}</span></div>
+
+        <button type="button" class="guest-continue-button" :disabled="googleLoading" @click="chooseGuest">
+          {{ copy.guestChoiceCard }}
         </button>
       </div>
 
-      <p class="field-hint google-token-note">{{ copy.googleTokenNote }}</p>
 
       <div v-if="googleFailed" class="account-choice-error" role="alert">
         <p>{{ copy.googleSignInFailed }}</p>
@@ -224,7 +222,7 @@ onMounted(() => {
     </section>
 
     <template v-else>
-      <section class="checkout-account-bar" :aria-label="copy.accountModeLabel">
+      <section v-if="accountMode !== 'guest'" class="checkout-account-bar" :aria-label="copy.accountModeLabel">
         <div class="checkout-account-summary">
           <strong class="account-name">
             {{ accountMode === 'google' ? (isSignedIn ? (session?.profile?.name || session?.profile?.email || copy.googleModeLabel) : copy.googleModeLabel) : copy.guestModeLabel }}
@@ -238,7 +236,6 @@ onMounted(() => {
           <button v-if="accountMode === 'google' && isSignedIn" type="button" class="text-button" :disabled="googleLoading" @click="runGoogleSignIn">
             {{ googleLoading ? copy.googlePrefillWorking : copy.googlePrefill }}
           </button>
-          <button type="button" class="text-button" @click="openModeChoice">{{ copy.changeAccountMode }}</button>
           <button v-if="accountMode === 'google' && isSignedIn" type="button" class="text-button" @click="signOutGoogle">{{ copy.googleSignOut }}</button>
         </div>
       </section>

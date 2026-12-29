@@ -28,6 +28,31 @@ const viewerRoot = document.getElementById('viewer');
 const loading = document.getElementById('loading');
 const loadingTitle = document.getElementById('loading-title');
 const loadingDetail = document.getElementById('loading-detail');
+const loadingPercentage = document.getElementById('loading-percentage');
+
+const loadingScrollLock = {
+  htmlOverflow: document.documentElement.style.overflow,
+  bodyOverflow: document.body.style.overflow,
+};
+document.documentElement.style.overflow = 'hidden';
+document.body.style.overflow = 'hidden';
+function blockLoadingTabFocus(event) {
+  if (event.key === 'Tab') event.preventDefault();
+}
+document.addEventListener('keydown', blockLoadingTabFocus, true);
+function unlockLoadingScroll() {
+  document.documentElement.style.overflow = loadingScrollLock.htmlOverflow;
+  document.body.style.overflow = loadingScrollLock.bodyOverflow;
+  document.removeEventListener('keydown', blockLoadingTabFocus, true);
+}
+const loadingClassObserver = new MutationObserver(() => {
+  if (loading.classList.contains('done') || loading.classList.contains('failed')) {
+    unlockLoadingScroll();
+    loadingClassObserver.disconnect();
+  }
+});
+loadingClassObserver.observe(loading, { attributes: true, attributeFilter: ['class'] });
+window.addEventListener('pagehide', unlockLoadingScroll, { once: true });
 const statusLabel = document.getElementById('view-status');
 const viewButtons = [...document.querySelectorAll('[data-view]')];
 const rotateButton = document.getElementById('rotate');
@@ -61,7 +86,7 @@ const MACBOOK_FINISHES = Object.freeze({
 });
 const MACBOOK_LAYOUTS = Object.freeze({
   'air-13-m2': {
-    label: 'MacBook Air 13″ M2', outline: air13M2Outline,
+    label: 'Macbook Air 13', outline: air13M2Outline,
     laser: '/textures/sololit-inner.webp', laserHeight: '/textures/sololit-laser-height.webp',
     fibreMask: air13M2FibreMaskUrl, defaultFinish: 'silver',
     finishOrder: ['midnight', 'starlight', 'space-gray', 'silver'],
@@ -73,7 +98,7 @@ const MACBOOK_LAYOUTS = Object.freeze({
     },
   },
   'air-15-m2': {
-    label: 'MacBook Air 15″ M2', outline: air15M2Outline,
+    label: 'Macbook Air 15', outline: air15M2Outline,
     laser: '/textures/air-15-m2-laser.webp', laserHeight: '/textures/air-15-m2-laser-height.webp',
     fibreMask: air15M2FibreMaskUrl, defaultFinish: 'silver',
     finishOrder: ['midnight', 'starlight', 'space-gray', 'silver'],
@@ -85,7 +110,7 @@ const MACBOOK_LAYOUTS = Object.freeze({
     },
   },
   'neo-2026': {
-    label: 'MacBook Neo 2026', outline: neo2026Outline,
+    label: 'Macbook Neo', outline: neo2026Outline,
     laser: '/textures/neo-2026-laser.webp', laserHeight: '/textures/neo-2026-laser-height.webp',
     fibreMask: neo2026FibreMaskUrl, defaultFinish: 'silver',
     finishOrder: ['silver', 'blush', 'citrus', 'indigo'],
@@ -97,7 +122,7 @@ const MACBOOK_LAYOUTS = Object.freeze({
     },
   },
   'pro-14-m1-pro': {
-    label: 'MacBook Pro 14″ M1 Pro', outline: pro14M1ProOutline,
+    label: 'Macbook Pro 14', outline: pro14M1ProOutline,
     laser: '/textures/pro-14-m1-pro-laser.webp', laserHeight: '/textures/pro-14-m1-pro-laser-height.webp',
     fibreMask: pro14M1ProFibreMaskUrl, defaultFinish: 'silver',
     finishOrder: ['silver', 'space-gray', 'black'],
@@ -108,7 +133,7 @@ const MACBOOK_LAYOUTS = Object.freeze({
     },
   },
   'pro-16-m1-pro': {
-    label: 'MacBook Pro 16″ M1 Pro', outline: pro16M1ProOutline,
+    label: 'Macbook Pro 16', outline: pro16M1ProOutline,
     laser: '/textures/pro-16-m1-pro-laser.webp', laserHeight: '/textures/pro-16-m1-pro-laser-height.webp',
     fibreMask: pro16M1ProFibreMaskUrl, defaultFinish: 'silver',
     finishOrder: ['silver', 'space-gray', 'black'],
@@ -220,6 +245,60 @@ function showFailure(messageKey) {
   loadingTitle.textContent = viewerMessages.viewUnavailable;
   loadingDetail.textContent = viewerMessages[messageKey] || viewerMessages.webglError;
   document.getElementById('progress').hidden = true;
+  if (loadingPercentage) loadingPercentage.hidden = true;
+}
+
+let displayedLoadingProgress = 0;
+let targetLoadingProgress = 0;
+let loadingProgressFrame = 0;
+let lastLoadingProgressTime = 0;
+
+function paintLoadingProgress(value) {
+  if (loadingPercentage) loadingPercentage.textContent = `${Math.round(value)}%`;
+  const progressBar = document.getElementById('progress');
+  if (progressBar) progressBar.style.setProperty('--progress', `${value}%`);
+}
+
+function tickLoadingProgress(now) {
+  loadingProgressFrame = 0;
+  if (loading.classList.contains('done') || loading.classList.contains('failed')) return;
+  const dt = lastLoadingProgressTime ? Math.min(0.05, (now - lastLoadingProgressTime) / 1000) : 0.016;
+  lastLoadingProgressTime = now;
+  const gap = targetLoadingProgress - displayedLoadingProgress;
+  if (gap > 0.001) {
+    const speed = Math.min(45, Math.max(8, gap * 4));
+    displayedLoadingProgress = Math.min(targetLoadingProgress, displayedLoadingProgress + speed * dt);
+    if (targetLoadingProgress - displayedLoadingProgress < 0.05) displayedLoadingProgress = targetLoadingProgress;
+    paintLoadingProgress(displayedLoadingProgress);
+  }
+  if (displayedLoadingProgress < targetLoadingProgress) {
+    loadingProgressFrame = requestAnimationFrame(tickLoadingProgress);
+  }
+}
+
+function setLoadingProgress(value) {
+  targetLoadingProgress = Math.max(targetLoadingProgress, Math.max(0, Math.min(100, value)));
+  if (!loadingProgressFrame && !loading.classList.contains('done') && !loading.classList.contains('failed')) {
+    lastLoadingProgressTime = 0;
+    loadingProgressFrame = requestAnimationFrame(tickLoadingProgress);
+  }
+}
+
+function finishLoadingProgress() {
+  setLoadingProgress(100);
+  return new Promise((resolve) => {
+    const startedAt = performance.now();
+    function checkDone() {
+      if (displayedLoadingProgress >= 99.95 || performance.now() - startedAt > 3000) {
+        displayedLoadingProgress = 100;
+        paintLoadingProgress(100);
+        resolve();
+      } else {
+        requestAnimationFrame(checkDone);
+      }
+    }
+    checkDone();
+  });
 }
 
 function bootViewer(rendererInstance) {
@@ -256,6 +335,7 @@ function bootViewer(rendererInstance) {
   controls.maxPolarAngle = Math.PI - 0.04;
   controls.rotateSpeed = 0.72;
   controls.zoomSpeed = 0.82;
+  controls.enableZoom = false;
   controls.autoRotateSpeed = 0.72;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -586,7 +666,7 @@ function bootViewer(rendererInstance) {
 
   function syncMaterialControls() {
     const selectedColour = ALCANTARA_COLOURS[materialState.alcantaraColor] || ALCANTARA_COLOURS.silver;
-    document.getElementById('colour-value').textContent = viewerMessages.colours[materialState.alcantaraColor] || selectedColour.label;
+    const colourValue = document.getElementById('colour-value'); if (colourValue) colourValue.textContent = viewerMessages.colours[materialState.alcantaraColor] || selectedColour.label;
     colourButtons().forEach((button) => {
       const selected = button.dataset.alcantaraColour === materialState.alcantaraColor;
       button.setAttribute('aria-checked', String(selected));
@@ -1828,7 +1908,7 @@ function bootViewer(rendererInstance) {
   function syncMacbookFinishControls() {
     const finish = selectedMacbookFinishes.get(activeLayoutKey);
     macbookColourSection.hidden = false;
-    macbookColourValue.textContent = viewerMessages.finishes[finish] || MACBOOK_FINISHES[finish].label;
+    if (macbookColourValue) macbookColourValue.textContent = viewerMessages.finishes[finish] || MACBOOK_FINISHES[finish].label;
     macbookColourOptions.setAttribute('aria-busy', String(appliedBusy && appliedToMacBook));
     macbookFinishButtons.forEach((button) => {
       const selected = button.dataset.macbookFinish === finish;
@@ -1859,11 +1939,7 @@ function bootViewer(rendererInstance) {
       swatch.className = 'colour-swatch';
       swatch.style.setProperty('--swatch', preset.swatch);
       swatch.setAttribute('aria-hidden', 'true');
-      const check = document.createElement('span');
-      check.className = 'colour-option-check';
-      check.setAttribute('aria-hidden', 'true');
-      check.textContent = '✓';
-      button.append(swatch, check);
+      button.append(swatch);
       button.addEventListener('click', () => {
         setMacbookFinish(finish).catch(() => {});
       });
@@ -2194,8 +2270,12 @@ function bootViewer(rendererInstance) {
   let sololitLaserHeightTexture;
   let failed = false;
 
+  manager.onProgress = (_url, loaded, total) => {
+    if (!failed && total > 0) setLoadingProgress((loaded / total) * 85);
+  };
   manager.onLoad = async () => {
     if (failed) return;
+    setLoadingProgress(90);
     loadingTitle.textContent = viewerMessages.preparingProduct;
     layoutTextureCache.set('air-13-m2', { sololitInnerTexture, sololitLaserHeightTexture });
     const keys = Object.keys(MACBOOK_LAYOUTS);
@@ -2213,6 +2293,7 @@ function bootViewer(rendererInstance) {
       const fibreMask = await fibreMaskPromises.get('air-13-m2');
       buildLayoutPanel('air-13-m2', await texturePromises.get('air-13-m2'), fibreMask);
       prewarmLayoutPanel(warmupTarget);
+      setLoadingProgress(95);
     } catch {
       warmupTarget.dispose();
       failed = true;
@@ -2235,6 +2316,7 @@ function bootViewer(rendererInstance) {
       const initiallyApplied = await setApplied(true, false, true);
       if (!initiallyApplied) goToView('home', true);
     }
+    await finishLoadingProgress();
     loading.classList.add('done');
     window.__SCENE_READY__ = true;
     startAnimation();
