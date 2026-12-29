@@ -8,7 +8,7 @@ import ReviewStep from '../components/checkout/ReviewStep.vue'
 type CheckoutStep = 'contact' | 'delivery' | 'review'
 
 const { locale, localizedPath } = useLocale()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const cart = useCart()
 const checkout = useCheckout()
 const step = useState<CheckoutStep>('checkout-current-step', () => 'contact')
@@ -130,7 +130,6 @@ watch(() => cart.hydrated.value, (ready) => {
       </header>
 
       <template v-if="isPreview">
-        <PreviewNotice :generated-at="generatedAt" />
         <p>{{ copy.previewCheckout }}</p>
         <NuxtLink class="secondary-button" :to="localizedPath('/cart', locale)">{{ copy.backCart }}</NuxtLink>
       </template>

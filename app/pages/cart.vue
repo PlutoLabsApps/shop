@@ -6,7 +6,7 @@ type CatalogVariant = NonNullable<ReturnType<typeof useCatalog>['catalog']['valu
 const { locale, localizedPath, t } = useLocale()
 const cart = useCart()
 const { catalog } = useCatalog()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const { quote, pending, error, stale, priceChanged, refresh } = useQuote()
 const actionError = ref<string | null>(null)
 const actionVariantId = ref<string | null>(null)
@@ -275,7 +275,6 @@ function modelName(priced: PricedItem | undefined, variant: CatalogVariant | und
         <h1 id="page-heading" class="page-heading" data-page-heading tabindex="-1">{{ t('cartHeading') }}</h1>
       </header>
 
-      <PreviewNotice v-if="isPreview" :generated-at="generatedAt" />
       <aside v-if="cart.storageNotice.value" class="status-warning" role="status">
         <span>{{ t('invalidStorage') }}</span>
         <button type="button" class="text-button" @click="cart.dismissStorageNotice">{{ t('dismiss') }}</button>

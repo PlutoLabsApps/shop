@@ -5,7 +5,7 @@ import { adminErrorCode } from '../../../composables/useAdminAuth'
 useHead({ title: 'Orders — Sololit admin', htmlAttrs: { lang: 'en' }, meta: [{ name: 'robots', content: 'noindex,nofollow,noarchive' }] })
 const { session, loading: authLoading, requireSession, signOut } = useAdminAuth()
 const { listOrders, refreshPacketa } = useAdminOrders()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const items = ref<AdminOrderListItem[]>([])
 const activeStatus = ref<OrderStatus | 'exceptions' | null>(null)
 const nextCursor = ref<string | null>(null)
@@ -85,7 +85,6 @@ onMounted(async () => {
     </div>
     <section v-else class="admin-content">
       <h1 id="page-heading" data-page-heading tabindex="-1">Orders</h1>
-      <PreviewNotice :generated-at="generatedAt" />
     </section>
   </main>
 </template>

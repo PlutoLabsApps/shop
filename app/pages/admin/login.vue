@@ -3,7 +3,7 @@ import { adminErrorCode } from '../../composables/useAdminAuth'
 
 useHead({ title: 'Admin sign in — Sololit', htmlAttrs: { lang: 'en' }, meta: [{ name: 'robots', content: 'noindex,nofollow,noarchive' }] })
 const { session, loading, error, loadSession, signInWithGoogle } = useAdminAuth()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const localError = ref<string | null>(null)
 const status = ref<HTMLElement | null>(null)
 
@@ -34,7 +34,6 @@ async function signIn(): Promise<void> {
       <button v-if="!isPreview" type="button" class="primary-button" :disabled="loading" @click="signIn">
         {{ loading ? 'Verifying account…' : 'Sign in with Google' }}
       </button>
-      <PreviewNotice v-else :generated-at="generatedAt" />
       <p class="privacy-note">Only basic profile and email access is requested. No Google token is retained by the shop.</p>
       <p
         v-if="localError || error"

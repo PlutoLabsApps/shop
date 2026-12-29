@@ -6,7 +6,7 @@ useHead({ title: 'Email preview — Sololit admin', htmlAttrs: { lang: 'en' }, m
 const route = useRoute()
 const { session, requireSession, signOut } = useAdminAuth()
 const { getEmail } = useAdminOrders()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const email = ref<AdminEmailDetail | null>(null)
 const error = ref<string | null>(null)
 
@@ -38,7 +38,6 @@ onMounted(async () => {
     </div>
     <section v-else class="admin-content">
       <h1 id="page-heading" data-page-heading tabindex="-1">Email preview</h1>
-      <PreviewNotice :generated-at="generatedAt" />
     </section>
   </main>
 </template>

@@ -288,8 +288,6 @@ html:has(#loading:not(.done)) .shop-topbar{opacity:0;visibility:hidden;pointer-e
 .status-success{color:var(--success)}
 .status-warning{padding:var(--space-3);border-left:3px solid var(--warning);background:var(--warning-surface);color:var(--warning)}
 .status-danger{padding:var(--space-3);border-left:3px solid var(--danger);background:var(--danger-surface);color:var(--danger)}
-.preview-notice{margin-block:var(--space-5);padding:var(--space-4);border:1px solid var(--warning);border-radius:var(--control-radius);background:var(--warning-surface);color:var(--warning);font-size:.875rem;line-height:1.6}
-.preview-notice p{margin:.35rem 0 0}
 .error-summary{margin-block:var(--space-5);padding:var(--space-4);border:2px solid var(--danger);border-radius:var(--control-radius);background:var(--danger-surface);color:var(--danger)}
 .error-summary h2{margin:0 0 var(--space-2);font-size:1.125rem}
 .error-summary ul{margin:0;padding-left:1.25rem}

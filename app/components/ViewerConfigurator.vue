@@ -4,7 +4,6 @@ import { viewerMessages } from '~/i18n'
 const route = useRoute()
 const { locale, t } = useLocale()
 const viewerActive = computed(() => route.path === '/' || route.path === '/en')
-const { isPreview, generatedAt } = usePreview()
 const { catalog, pending: catalogPending, error: catalogError, load: loadCatalog } = useCatalog()
 const {
   alcantaraColour,
@@ -167,7 +166,6 @@ onBeforeUnmount(() => {
     <div id="stage" />
 
     <aside id="control-card" :aria-label="t('configurationLabel')">
-      <PreviewNotice v-if="isPreview" :generated-at="generatedAt" />
       <div v-if="catalogError" class="status-danger" role="alert">
         <span>{{ t('catalogError') }}</span>
         <button type="button" class="text-button" @click="loadCatalog(true)">{{ t('retry') }}</button>

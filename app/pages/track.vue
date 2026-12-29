@@ -2,7 +2,7 @@
 import { checkoutErrorMessage, customerMessages } from '../components/checkout/customerCopy'
 
 const { locale } = useLocale()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const { recover, recoveryPending } = useOrderAccess()
 const copy = computed(() => customerMessages[locale.value])
 const form = reactive({ orderNumber: '', email: '' })
@@ -79,7 +79,6 @@ async function anotherRequest(): Promise<void> {
       </header>
 
       <template v-if="isPreview">
-        <PreviewNotice :generated-at="generatedAt" />
         <p>{{ copy.previewTrack }}</p>
       </template>
 

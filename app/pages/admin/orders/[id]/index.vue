@@ -7,7 +7,7 @@ const route = useRoute()
 const orderId = String(route.params.id)
 const { session, requireSession, signOut } = useAdminAuth()
 const { getOrder, addNote, resendEmail } = useAdminOrders()
-const { isPreview, generatedAt } = usePreview()
+const { isPreview } = usePreview()
 const order = ref<AdminOrderDetail | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -230,7 +230,6 @@ onMounted(async () => {
     </div>
     <section v-else class="admin-content">
       <h1 id="page-heading" data-page-heading tabindex="-1">Order detail</h1>
-      <PreviewNotice :generated-at="generatedAt" />
     </section>
   </main>
 </template>
