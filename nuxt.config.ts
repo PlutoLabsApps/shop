@@ -30,7 +30,7 @@ export default defineNuxtConfig({
   app: {
     baseURL: '/',
     head: {
-      htmlAttrs: { lang: 'cs' },
+      htmlAttrs: { lang: 'cs', style: 'color-scheme: only light; background-color: #ffffff;' },
       title: 'Sololit Panel — Interactive 3D',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },

@@ -35,10 +35,11 @@ export default defineNuxtConfig({
   app: {
     baseURL: '/',
     head: {
-      htmlAttrs: { lang: 'cs' },
+      htmlAttrs: { lang: 'cs', style: 'color-scheme: only light; background-color: #ffffff;' },
       title: 'Sololit Panel — Interactive 3D Preview',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'color-scheme', content: 'only light' },
         { name: 'theme-color', content: '#ffffff' },
         { name: 'description', content: 'A static catalogue and configurator preview.' },
       ],
