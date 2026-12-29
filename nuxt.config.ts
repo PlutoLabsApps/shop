@@ -35,6 +35,7 @@ export default defineNuxtConfig({
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'theme-color', content: '#ffffff' },
+        { name: 'color-scheme', content: 'only light' },
         { name: 'description', content: 'An interactive 3D MacBook and Alcantara product viewer.' },
       ],
       link: [{ rel: 'icon', type: 'image/png', href: '/favicon.png' }],

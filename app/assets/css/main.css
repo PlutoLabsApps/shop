@@ -1,6 +1,7 @@
 @font-face{font-family:MechaHeroes;src:url('/fonts/MechaHeroes-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
 @font-face{font-family:NotoStudio;src:url('/fonts/NotoSans-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
     @font-face{font-family:NotoStudio;src:url('/fonts/NotoSans-Light.ttf') format('truetype');font-weight:300;font-display:swap}
+    :root{color-scheme:only light}
     :root{--paper:oklch(100% 0 0);--ink:oklch(22% .008 80);--muted:oklch(43% .012 80);--line:oklch(82% .008 80);--soft:oklch(96% .008 80);--accent:oklch(38% .07 65);--page-width:70rem;--space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.5rem;--space-6:2rem;--space-7:3rem;--focus:oklch(38% .14 255);--danger:oklch(38% .15 25);--danger-surface:oklch(96% .025 25);--warning:oklch(39% .11 75);--warning-surface:oklch(96% .035 85);--success:oklch(38% .12 150);--success-surface:oklch(96% .03 150);--control-border:oklch(55% .012 80);--control-radius:.625rem;--badge-background:oklch(22% .008 80);--badge-foreground:oklch(100% 0 0);--table-border:oklch(82% .008 80);--dialog-backdrop:oklch(20% .01 80 / .45);--target-size:2.75rem}
     *{box-sizing:border-box}
     [hidden]{display:none!important}
