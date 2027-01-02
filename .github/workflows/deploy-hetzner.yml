@@ -134,6 +134,7 @@ jobs:
           remove_previous
 
           echo "Pulling image $IMAGE..."
+          docker logout ghcr.io >/dev/null 2>&1 || true
           docker pull "$IMAGE"
 
           echo "Applying database migrations..."

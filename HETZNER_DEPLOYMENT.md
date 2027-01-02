@@ -57,7 +57,7 @@ Keep the **private** key (`hetzner_deploy`) ready — it goes into the GitHub se
 
 ### 3. Allow the server to pull from GitHub Container Registry
 
-Images pushed to GHCR are **private by default**, so the server must be logged in to GHCR before the first deployment can pull an image.
+The `shop` GHCR package is **public**, so the server pulls it anonymously (the deploy workflow runs `docker logout ghcr.io` before pulling to clear stale credentials). If you switch the package back to private, the server must be logged in to GHCR before deployment.
 
 1. In GitHub, create a **classic personal access token** (Settings → Developer settings → Personal access tokens → Tokens (classic)) with the `read:packages` scope. If your organization enforces SSO, click **Configure SSO** and authorize the token for the `PlutoLabsApps` organization.
 2. On the Hetzner server, as the **`deploy` user** (the same user as `HETZNER_USER`), run:
@@ -187,7 +187,7 @@ docker logs -f --tail 100 plutolabs-shop
 
 - **Common failure causes:**
   - `permission_denied` or `denied: installation not allowed to Create organization package` when pushing to GHCR in GitHub Actions: in the repository (or organization) go to **Settings → Actions → General → Workflow permissions** and ensure workflows are allowed to write, and check package creation permissions under the organization’s Packages settings. `GITHUB_TOKEN` needs `packages: write`.
-  - `denied` or `unauthorized` during `docker pull` on Hetzner: `docker login ghcr.io` was run as root instead of `HETZNER_USER`, the token lacks `read:packages` / SSO authorization, or the package’s access settings don’t grant your user access.
+  - `denied` or `unauthorized` during `docker pull` on Hetzner: stale `ghcr.io` credentials in `/root/.docker/config.json` (GHCR rejects expired tokens even for public packages — the workflow runs `docker logout ghcr.io` to avoid this), or if the package was made private again: `docker login ghcr.io` was run as the wrong user or the token lacks `read:packages` / SSO authorization.
   - `Permission denied (publickey)`: `HETZNER_SSH_KEY` has extra formatting or its public key is missing from `/home/deploy/.ssh/authorized_keys`. The key file must be an OpenSSH private key.
   - Container exits on startup: check `docker logs plutolabs-shop`. Usually a required checkout setting is missing (`CHECKOUT_ENABLED=true`), a legal version mismatch, or invalid JSON in `SHIPPING_RATES_JSON` / `PACKETA_*_JSON`.
 - **GitHub Pages:** `.github/workflows/deploy.yml` continues to deploy the static preview to GitHub Pages on pushes to `main`. If you only want the Hetzner deployment, disable or delete that workflow (and adjust its Pages settings accordingly).
