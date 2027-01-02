@@ -104,6 +104,11 @@ useHead(() => ({
           <ul v-if="section.bullets">
             <li v-for="bullet in section.bullets" :key="bullet">{{ bullet }}</li>
           </ul>
+          <p v-if="section.id === 'conformity'">
+            <NuxtLink class="inline-link" :to="localizedPath('/reklamace', locale)">
+              {{ locale === 'cs' ? 'Přejít na stránku reklamací a reklamační formulář' : 'Go to the complaints page and claim form' }}
+            </NuxtLink>
+          </p>
 
           <form v-if="section.id === 'withdrawal'" class="form-section" @submit.prevent="submitWithdrawal">
             <fieldset>

@@ -12,6 +12,7 @@ const year = new Date().getFullYear()
     <nav class="shop-footer-links" :aria-label="t('legalNavigation')">
       <NuxtLink :to="localizedPath('/', locale)">{{ t('configurator') }}</NuxtLink>
       <NuxtLink :to="localizedPath('/track', locale)">{{ t('trackOrder') }}</NuxtLink>
+      <NuxtLink :to="localizedPath('/reklamace', locale)">{{ t('claims') }}</NuxtLink>
       <NuxtLink :to="localizedPath('/terms', locale)">{{ t('terms') }}</NuxtLink>
       <NuxtLink :to="localizedPath('/privacy-policy', locale)">{{ t('privacy') }}</NuxtLink>
     </nav>

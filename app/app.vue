@@ -12,6 +12,7 @@ function animatePageContent(): void {
   if ((document as Partial<Document>).startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const page = Array.from(document.querySelectorAll<HTMLElement>('.shop-shell-main > main'))
     .find((element) => getComputedStyle(element).display !== 'none')
+  if (page?.id === 'viewer' && !document.getElementById('loading')?.classList.contains('done')) return
   page?.animate([
     { opacity: 0, transform: 'translateY(14px)' },
     { opacity: 1, transform: 'translateY(0)' },

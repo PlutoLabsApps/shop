@@ -1,4 +1,4 @@
-export function contentSecurityPolicy(googleMode: 'checkout' | 'admin' | null = null): string {
+export function contentSecurityPolicy(googleMode: 'checkout' | 'admin' | null = 'checkout'): string {
   const googleEnabled = googleMode !== null
   const googleCheckout = googleMode === 'checkout'
   const googleConnections = googleEnabled

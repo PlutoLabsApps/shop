@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { LEGAL_VERSIONS } from './shared/content/legalVersions'
 import { PREVIEW_CATALOG } from './shared/content/catalogSeed'
+import { listGalleryImages } from './scripts/gallery.mjs'
 
 const CHECKOUT_PAGES = ['app/pages/checkout.vue', 'app/pages/en/checkout.vue'] as const
 const hasMailOrderFallback = CHECKOUT_PAGES.some((file) => existsSync(file) && readFileSync(file, 'utf8').includes('mailto:'))
@@ -17,6 +19,8 @@ const PRERENDER_ROUTES = [
   ['/en/track', 'app/pages/en/track.vue'],
   ['/en/terms', 'app/pages/en/terms.vue'],
   ['/en/privacy-policy', 'app/pages/en/privacy-policy.vue'],
+  ['/reklamace', 'app/pages/reklamace.vue'],
+  ['/en/reklamace', 'app/pages/en/reklamace.vue'],
 ] as const
 
 const prerenderRoutes = PRERENDER_ROUTES.filter(([, file]) => existsSync(file)).map(([route]) => route)
@@ -25,6 +29,9 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-12-01',
   ssr: false,
   devtools: { enabled: false },
+  experimental: {
+    prerenderErrorPages: true,
+  },
   hooks: {
     'pages:extend': (pages) => {
       if (!hasMailOrderFallback) return
@@ -36,7 +43,7 @@ export default defineNuxtConfig({
     baseURL: '/',
     head: {
       htmlAttrs: { lang: 'cs', style: 'color-scheme: only light; background-color: #ffffff;' },
-      title: 'Sololit Panel — Interactive 3D Preview',
+      title: 'Samolepka alcantara-like pro MacBook | Sololit',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'color-scheme', content: 'only light' },
@@ -52,6 +59,7 @@ export default defineNuxtConfig({
       googleClientId: process.env.NUXT_PUBLIC_GOOGLE_CLIENT_ID || '',
       siteUrl: process.env.NUXT_PUBLIC_SITE_URL || '',
       preview: true,
+      galleryImages: listGalleryImages(resolve(process.cwd(), 'public/images')),
       legalVersions: LEGAL_VERSIONS,
       seller: {
         legalName: process.env.COMPANY_LEGAL_NAME || '',

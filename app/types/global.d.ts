@@ -55,6 +55,8 @@ declare global {
       setSuspended?: (value?: boolean) => void
       setLocale?: (messages: ViewerMessages) => void
       setReducedMotion?: (reduced: boolean) => void
+      refit?: () => void
+      setAlcantaraColour?: (colour: string) => void
     }
     google?: {
       accounts?: {

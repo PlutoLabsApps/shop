@@ -33,6 +33,39 @@ const modelOptions = computed(() => [
 })))
 const colourVariants = computed(() => variants.value.filter((variant) => variant.modelId === selectedModelId.value))
 const product = computed(() => catalog.value?.products[0])
+const selectedColourLabel = computed(() =>
+  selectedVariant.value?.colourLabel
+  || viewerMessages[locale.value]?.colours?.[alcantaraColour.value]
+  || alcantaraColour.value,
+)
+const colourBackdropStyle = computed(() => ({
+  '--swatch': selectedVariant.value?.swatch || '#b8bcc0',
+}))
+const backdropEl = ref<HTMLElement | null>(null)
+const backdropTextEl = ref<HTMLElement | null>(null)
+let backdropObserver: ResizeObserver | null = null
+let backdropFitFrame = 0
+
+function fitBackdropText(): void {
+  const container = backdropEl.value
+  const text = backdropTextEl.value
+  if (!container || !text || !import.meta.client) return
+  text.style.fontSize = '100px'
+  const styles = getComputedStyle(container)
+  const available = container.clientWidth - Number.parseFloat(styles.paddingLeft) - Number.parseFloat(styles.paddingRight)
+  const width = text.getBoundingClientRect().width
+  if (width <= 0 || available <= 0) return
+  text.style.fontSize = `${Math.min(380, Math.max(20, (available / width) * 100)).toFixed(1)}px`
+}
+
+function scheduleBackdropFit(): void {
+  if (backdropFitFrame) cancelAnimationFrame(backdropFitFrame)
+  backdropFitFrame = requestAnimationFrame(() => {
+    backdropFitFrame = 0
+    fitBackdropText()
+  })
+}
+
 
 async function onAddToCart(): Promise<void> {
   if (!await addToCart()) return
@@ -113,17 +146,283 @@ const purchaseErrorMessage = computed(() => {
 })
 
 const viewerRoot = ref<HTMLElement | null>(null)
+const controlCard = ref<HTMLElement | null>(null)
+const stageEl = ref<HTMLElement | null>(null)
 const showSlowLoadReload = ref(false)
+const stageExpanded = ref(false)
+let cardAnimFrame = 0
+let parallaxFrame = 0
+let wheelAccumulator = 0
+let wheelResetTimer: ReturnType<typeof setTimeout> | undefined
+let touchGesture: { x: number, y: number, eligible: boolean, triggered: boolean } | null = null
 let slowLoadTimer: ReturnType<typeof setTimeout> | undefined
 let loadingObserver: MutationObserver | null = null
 let busyObserver: MutationObserver | null = null
 let colourHandler: ((event: Event) => void) | null = null
 let motionQuery: MediaQueryList | null = null
 let motionHandler: ((event: MediaQueryListEvent) => void) | null = null
+let mobileLayoutQuery: MediaQueryList | null = null
+let mobileLayoutHandler: ((event: MediaQueryListEvent) => void) | null = null
 
 function reloadPage(): void {
   window.location.reload()
 }
+
+function chooseFloatingColour(colourId: string): void {
+  selectColour(colourId)
+  if (window.__viewer?.setAlcantaraColour) window.__viewer.setAlcantaraColour(colourId)
+}
+
+function onFloatingColourKeydown(event: KeyboardEvent): void {
+  const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  const group = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const buttons = group ? Array.from(group.querySelectorAll<HTMLButtonElement>('button[data-alcantara-colour]:not(:disabled)')) : []
+  const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+  if (!buttons.length || current < 0) return
+  event.preventDefault()
+  let next = current
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (current + 1) % buttons.length
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (current - 1 + buttons.length) % buttons.length
+  if (event.key === 'Home') next = 0
+  if (event.key === 'End') next = buttons.length - 1
+  buttons[next]?.focus()
+  const colour = buttons[next]?.dataset.alcantaraColour
+  if (colour) chooseFloatingColour(colour)
+}
+
+function viewerFillsViewport(): boolean {
+  const root = viewerRoot.value
+  if (!root || !viewerActive.value) return false
+  const rect = root.getBoundingClientRect()
+  return rect.top >= -2 && rect.top <= 2 && rect.bottom >= window.innerHeight - 2
+}
+
+function resetWheelAccumulator(): void {
+  wheelAccumulator = 0
+  clearTimeout(wheelResetTimer)
+}
+
+function isMobileLayout(): boolean {
+  return mobileLayoutQuery?.matches ?? window.matchMedia('(max-width: 760px)').matches
+}
+
+function clearCardInlineStyle(card: HTMLElement): void {
+  card.style.height = ''
+  card.style.paddingTop = ''
+  card.style.paddingBottom = ''
+  card.style.borderTopWidth = ''
+  card.style.opacity = ''
+  card.style.visibility = ''
+  card.style.pointerEvents = ''
+  card.style.overflow = ''
+}
+
+function setStageExpanded(expanded: boolean, animate = true): void {
+  if (expanded && !isMobileLayout()) return
+  if (stageExpanded.value === expanded) return
+  resetWheelAccumulator()
+  touchGesture = null
+  if (expanded) window.scrollTo(0, 0)
+  if (cardAnimFrame) {
+    cancelAnimationFrame(cardAnimFrame)
+    cardAnimFrame = 0
+  }
+
+  const card = controlCard.value
+  if (!card || !isMobileLayout() || !animate || motionQuery?.matches || !viewerActive.value) {
+    if (card) {
+      clearCardInlineStyle(card)
+      card.inert = expanded
+      if (expanded) {
+        card.style.height = '0px'
+        card.style.overflow = 'hidden'
+        card.style.visibility = 'hidden'
+      }
+    }
+    stageExpanded.value = expanded
+    void nextTick(() => window.__viewer?.refit?.())
+    return
+  }
+
+  const cs = getComputedStyle(card)
+  const fromH = card.getBoundingClientRect().height
+  const fromPadT = parseFloat(cs.paddingTop) || 0
+  const fromPadB = parseFloat(cs.paddingBottom) || 0
+  const fromBorderT = parseFloat(cs.borderTopWidth) || 0
+  const fromOpacity = parseFloat(cs.opacity) || 0
+
+  let toH = 0
+  let toPadT = 0
+  let toPadB = 0
+  let toBorderT = 0
+  if (!expanded) {
+    const savedHeight = card.style.height
+    const savedPadT = card.style.paddingTop
+    const savedPadB = card.style.paddingBottom
+    const savedBorderT = card.style.borderTopWidth
+    clearCardInlineStyle(card)
+    const targetCs = getComputedStyle(card)
+    toH = card.offsetHeight
+    toPadT = parseFloat(targetCs.paddingTop) || 0
+    toPadB = parseFloat(targetCs.paddingBottom) || 0
+    toBorderT = parseFloat(targetCs.borderTopWidth) || 0
+    card.style.height = savedHeight
+    card.style.paddingTop = savedPadT
+    card.style.paddingBottom = savedPadB
+    card.style.borderTopWidth = savedBorderT
+  }
+
+  stageExpanded.value = expanded
+  card.inert = expanded
+  card.style.visibility = 'visible'
+  card.style.overflow = 'hidden'
+  card.style.pointerEvents = 'none'
+
+  const applyFrame = (progress: number) => {
+    card.style.height = `${fromH + (toH - fromH) * progress}px`
+    card.style.paddingTop = `${fromPadT + (toPadT - fromPadT) * progress}px`
+    card.style.paddingBottom = `${fromPadB + (toPadB - fromPadB) * progress}px`
+    card.style.borderTopWidth = `${fromBorderT + (toBorderT - fromBorderT) * progress}px`
+    card.style.opacity = `${fromOpacity + ((expanded ? 0 : 1) - fromOpacity) * progress}`
+  }
+  applyFrame(0)
+  window.__viewer?.refit?.()
+
+  const startTime = performance.now()
+  const duration = 440
+  const step = (now: number) => {
+    const raw = Math.min((now - startTime) / duration, 1)
+    const eased = 1 - Math.pow(1 - raw, 4)
+    applyFrame(eased)
+    window.__viewer?.refit?.()
+    if (raw < 1) {
+      cardAnimFrame = requestAnimationFrame(step)
+    } else {
+      cardAnimFrame = 0
+      if (expanded) {
+        card.style.height = '0px'
+        card.style.paddingTop = '0px'
+        card.style.paddingBottom = '0px'
+        card.style.borderTopWidth = '0px'
+        card.style.opacity = '0'
+        card.style.visibility = 'hidden'
+      } else {
+        clearCardInlineStyle(card)
+      }
+      card.style.pointerEvents = ''
+    }
+  }
+  cardAnimFrame = requestAnimationFrame(step)
+}
+
+function onViewerWheel(event: WheelEvent): void {
+  if (!viewerActive.value || !isMobileLayout()) {
+    resetWheelAccumulator()
+    return
+  }
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+  const delta = event.deltaY * unit
+
+  if (stageExpanded.value) {
+    event.preventDefault()
+    resetWheelAccumulator()
+    return
+  }
+
+  if (delta >= 0 || !viewerFillsViewport()) {
+    resetWheelAccumulator()
+    return
+  }
+  const card = document.getElementById('control-card')
+  if (card && event.target instanceof Node && card.contains(event.target) && card.scrollTop > 0) return
+
+  event.preventDefault()
+  wheelAccumulator += delta
+  clearTimeout(wheelResetTimer)
+  wheelResetTimer = setTimeout(resetWheelAccumulator, 250)
+  if (wheelAccumulator <= -24) setStageExpanded(true)
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('button, a, select, input, textarea, summary, label, [role="radio"]'))
+}
+
+function onViewerTouchStart(event: TouchEvent): void {
+  if (!viewerActive.value || !isMobileLayout()) {
+    touchGesture = null
+    return
+  }
+  const touch = event.touches[0]
+  if (!touch) return
+  if (stageExpanded.value) {
+    touchGesture = null
+    return
+  }
+  const multiTouch = event.touches.length >= 2
+  const onStage = event.target instanceof Element && Boolean(event.target.closest('#stage'))
+  touchGesture = {
+    x: touch.clientX,
+    y: touch.clientY,
+    eligible: viewerFillsViewport() && !isInteractiveTarget(event.target) && (multiTouch || !onStage),
+    triggered: false,
+  }
+}
+
+function onViewerTouchMove(event: TouchEvent): void {
+  const gesture = touchGesture
+  if (!gesture || !gesture.eligible || gesture.triggered) return
+  const touch = event.touches[0]
+  if (!touch) return
+  const dx = touch.clientX - gesture.x
+  const dy = touch.clientY - gesture.y
+
+  if (!event.cancelable) {
+    gesture.eligible = false
+    return
+  }
+
+  if (Math.abs(dx) > Math.abs(dy) || dy < 0) {
+    gesture.eligible = false
+    return
+  }
+  event.preventDefault()
+  if (dy >= 60) {
+    gesture.triggered = true
+    setStageExpanded(true)
+  }
+}
+
+function onViewerTouchCancel(): void {
+  touchGesture = null
+}
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && stageExpanded.value) setStageExpanded(false)
+}
+
+function updateStageParallax(): void {
+  parallaxFrame = 0
+  const el = stageEl.value
+  if (!el) return
+  const reduced = motionQuery?.matches ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const offset = !viewerActive.value || reduced || !isMobileLayout() ? 0 : Math.max(0, window.scrollY) * 0.5
+  el.style.transform = offset > 0 ? `translate3d(0, ${offset.toFixed(2)}px, 0)` : ''
+}
+
+function scheduleStageParallax(): void {
+  if (!parallaxFrame) parallaxFrame = requestAnimationFrame(updateStageParallax)
+}
+
+function onWindowScroll(): void {
+  if (stageExpanded.value && viewerActive.value && window.scrollY > 4) setStageExpanded(false)
+  scheduleStageParallax()
+}
+
+watch(viewerActive, (active) => {
+  if (!active && stageExpanded.value) setStageExpanded(false, false)
+  scheduleStageParallax()
+})
 
 function localizeScene(): void {
   window.__viewer?.setLocale?.(viewerMessages[locale.value])
@@ -135,6 +434,9 @@ watch(locale, async () => {
   localizeScene()
 })
 
+watch(selectedColourLabel, () => nextTick(scheduleBackdropFit))
+watch(stageExpanded, () => nextTick(scheduleBackdropFit))
+
 onMounted(async () => {
   colourHandler = (event: Event) => {
     const colour = (event as CustomEvent<string>).detail
@@ -142,8 +444,32 @@ onMounted(async () => {
   }
   window.addEventListener('alcantara-colour-change', colourHandler)
   motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
-  motionHandler = (event) => window.__viewer?.setReducedMotion?.(event.matches)
+  motionHandler = (event) => {
+    window.__viewer?.setReducedMotion?.(event.matches)
+    scheduleStageParallax()
+  }
   motionQuery.addEventListener('change', motionHandler)
+  mobileLayoutQuery = matchMedia('(max-width: 760px)')
+  mobileLayoutHandler = (event) => {
+    if (!event.matches && stageExpanded.value) setStageExpanded(false, false)
+    scheduleStageParallax()
+  }
+  mobileLayoutQuery.addEventListener('change', mobileLayoutHandler)
+
+  const root = viewerRoot.value
+  root?.addEventListener('wheel', onViewerWheel, { passive: false })
+  root?.addEventListener('touchstart', onViewerTouchStart, { passive: true })
+  root?.addEventListener('touchmove', onViewerTouchMove, { passive: false })
+  root?.addEventListener('touchcancel', onViewerTouchCancel, { passive: true })
+  window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('scroll', onWindowScroll, { passive: true })
+  updateStageParallax()
+  scheduleBackdropFit()
+  document.fonts?.ready.then(scheduleBackdropFit)
+  if (backdropEl.value) {
+    backdropObserver = new ResizeObserver(scheduleBackdropFit)
+    backdropObserver.observe(backdropEl.value)
+  }
 
   const loadingScreen = document.getElementById('loading')
   if (loadingScreen && !loadingScreen.classList.contains('done') && !loadingScreen.classList.contains('failed')) {
@@ -179,18 +505,34 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (colourHandler) window.removeEventListener('alcantara-colour-change', colourHandler)
   clearTimeout(slowLoadTimer)
+  clearTimeout(wheelResetTimer)
   loadingObserver?.disconnect()
   busyObserver?.disconnect()
   if (motionQuery && motionHandler) motionQuery.removeEventListener('change', motionHandler)
+  if (mobileLayoutQuery && mobileLayoutHandler) mobileLayoutQuery.removeEventListener('change', mobileLayoutHandler)
+  if (cardAnimFrame) cancelAnimationFrame(cardAnimFrame)
+  if (parallaxFrame) cancelAnimationFrame(parallaxFrame)
+  if (stageEl.value) stageEl.value.style.transform = ''
+  const root = viewerRoot.value
+  root?.removeEventListener('wheel', onViewerWheel)
+  root?.removeEventListener('touchstart', onViewerTouchStart)
+  root?.removeEventListener('touchmove', onViewerTouchMove)
+  root?.removeEventListener('touchcancel', onViewerTouchCancel)
+  window.removeEventListener('keydown', onWindowKeydown)
+  backdropObserver?.disconnect()
+  backdropObserver = null
+  if (backdropFitFrame) cancelAnimationFrame(backdropFitFrame)
+  window.removeEventListener('scroll', onWindowScroll)
 })
 </script>
 
 <template>
-  <main id="viewer" ref="viewerRoot" :aria-label="t('viewerLabel')">
+  <main id="viewer" ref="viewerRoot" :class="{ 'is-stage-expanded': stageExpanded }" :aria-label="t('viewerLabel')">
     <h1 v-if="viewerActive" id="viewer-page-heading" class="sr-only" data-page-heading tabindex="-1">{{ t('homeHeading') }}</h1>
-    <div id="stage" />
+    <div ref="backdropEl" class="viewer-colour-backdrop" aria-hidden="true" :style="colourBackdropStyle"><span ref="backdropTextEl">{{ selectedColourLabel }}</span></div>
+    <div id="stage" ref="stageEl" />
 
-    <aside id="control-card" :aria-label="t('configurationLabel')">
+    <aside id="control-card" ref="controlCard" :aria-label="t('configurationLabel')">
       <div v-if="catalogError" class="status-danger" role="alert">
         <span>{{ t('catalogError') }}</span>
         <button type="button" class="text-button" @click="loadCatalog(true)">{{ t('retry') }}</button>
@@ -305,6 +647,28 @@ onBeforeUnmount(() => {
       </section>
     </aside>
 
+    <div class="viewer-full-colour-bar" role="group" :aria-label="t('alcantaraColour')">
+      <span class="card-label">{{ t('alcantaraColour') }}</span>
+      <div class="colour-options" role="radiogroup" :aria-label="t('alcantaraColour')" @keydown="onFloatingColourKeydown">
+        <button
+          v-for="variant in colourVariants"
+          :key="variant.id"
+          class="colour-option"
+          type="button"
+          role="radio"
+          :aria-checked="selectedVariantId === variant.id"
+          :tabindex="stageExpanded ? (selectedVariantId === variant.id ? 0 : -1) : -1"
+          :data-alcantara-colour="variant.colourId"
+          :aria-label="variant.colourLabel"
+          :title="variant.colourLabel"
+          :disabled="!variant.available || catalogPending"
+          @click="chooseFloatingColour(variant.colourId)"
+        >
+          <span class="colour-swatch" :style="{ '--swatch': variant.swatch }" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
     <div class="viewer-zoom-controls" role="group" :aria-label="t('viewerControls')">
       <span class="viewer-zoom-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="18" height="18" focusable="false">
@@ -324,6 +688,20 @@ onBeforeUnmount(() => {
         </svg>
       </button>
     </div>
+
+    <button
+      id="toggle-stage-height"
+      class="viewer-full-toggle"
+      type="button"
+      :aria-label="t('viewerExitFullHeight')"
+      :title="t('viewerExitFullHeight')"
+      :tabindex="stageExpanded ? 0 : -1"
+      @click="setStageExpanded(false)"
+    >
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+        <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
 
     <div id="loading" role="status" aria-live="polite">
       <p class="loading-percentage" id="loading-percentage">0%</p>

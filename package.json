@@ -10,6 +10,7 @@
     "build": "nuxi build",
     "generate": "node --input-type=module -e \"import { loadNuxt, buildNuxt } from '@nuxt/kit'; const nuxt = await loadNuxt({ cwd: process.cwd(), ready: true, configFile: 'nuxt.preview.config.ts', overrides: { _generate: true, nitro: { static: true, preset: 'static' } } }); await buildNuxt(nuxt)\"",
     "preview": "nuxi preview",
+    "gallery:thumbs": "node scripts/generate-gallery-thumbnails.mjs",
     "db:migrate": "tsx server/database/migrate.ts",
     "db:seed": "tsx server/database/seed.ts"
   },

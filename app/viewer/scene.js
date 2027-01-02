@@ -33,7 +33,10 @@ const loadingPercentage = document.getElementById('loading-percentage');
 const loadingScrollLock = {
   htmlOverflow: document.documentElement.style.overflow,
   bodyOverflow: document.body.style.overflow,
+  scrollRestoration: history.scrollRestoration,
 };
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+window.scrollTo(0, 0);
 document.documentElement.style.overflow = 'hidden';
 document.body.style.overflow = 'hidden';
 function blockLoadingTabFocus(event) {
@@ -46,6 +49,7 @@ document.addEventListener('keydown', blockLoadingTabFocus, true);
 function unlockLoadingScroll() {
   document.documentElement.style.overflow = loadingScrollLock.htmlOverflow;
   document.body.style.overflow = loadingScrollLock.bodyOverflow;
+  if ('scrollRestoration' in history) history.scrollRestoration = loadingScrollLock.scrollRestoration;
   document.removeEventListener('keydown', blockLoadingTabFocus, true);
 }
 const loadingClassObserver = new MutationObserver(() => {
@@ -160,8 +164,8 @@ const PRODUCT = {
   height: boardOutline.height * SCENE_UNITS_PER_MM,
   depth: 3 * SCENE_UNITS_PER_MM,
   alcantaraDepth: 0.4 * SCENE_UNITS_PER_MM,
-  paperDepth: 0.15 * SCENE_UNITS_PER_MM,
-  totalDepth: 3.55 * SCENE_UNITS_PER_MM,
+  paperDepth: 0.14 * SCENE_UNITS_PER_MM,
+  totalDepth: 3.54 * SCENE_UNITS_PER_MM,
   bevel: 0.0012,
 };
 const WHITE = new THREE.Color(0xffffff);
@@ -170,7 +174,7 @@ const STUDIO_KEY_DIRECTION = new THREE.Vector3(-3.8, 6.5, -3.2).normalize();
 const FIBRE_CAPACITY = 480000;
 const ALCANTARA_COLOURS = Object.freeze({
   silver: { label: 'Silver', color: 0xabb0b5, sheen: 0xe4e7ea, fibreSheen: 0xe7e9eb },
-  charcoal: { label: 'Charcoal', color: 0x50534f, sheen: 0x858a87, fibreSheen: 0x777d79 },
+  anthracite: { label: 'Anthracite', color: 0x50534f, sheen: 0x858a87, fibreSheen: 0x777d79 },
   pearl: { label: 'Pearl', color: 0xe1d7c8, sheen: 0xfff4e5, fibreSheen: 0xf5e9da },
   sand: { label: 'Sand', color: 0xe8d1ba, sheen: 0xf4dbc5, fibreSheen: 0xebcdB5 },
   burgundy: { label: 'Burgundy', color: 0xa8425d, sheen: 0xd77a96, fibreSheen: 0xc86a87 },
@@ -226,7 +230,7 @@ function updateProductDefinition(outline) {
 
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
 } catch {
   showFailure('webglError');
   window.__viewer = {
@@ -317,16 +321,24 @@ function bootViewer(rendererInstance) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setClearColor(0xffffff, 0);
   renderer.domElement.setAttribute('aria-label', viewerMessages.canvasLabel);
   renderer.domElement.setAttribute('role', 'img');
   renderer.domElement.tabIndex = 0;
   stage.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = WHITE;
+  scene.background = null;
   scene.fog = new THREE.Fog(WHITE, 28, 82);
 
   const camera = new THREE.PerspectiveCamera(33, stage.clientWidth / stage.clientHeight, 0.05, 160);
+  let stageOffsetX = 0;
+  let stageOffsetTarget = 0;
+  let stageOffsetAnimating = false;
+  let lastStageWidth = stage.clientWidth;
+  let lastFitExpanded = viewerRoot.classList.contains('is-stage-expanded');
+  let lastStageHeight = stage.clientHeight;
+  applyStageSize(stage.clientWidth, stage.clientHeight, true);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(TARGET);
   controls.enableDamping = !captureMode && !reducedMotion;
@@ -400,6 +412,7 @@ function bootViewer(rendererInstance) {
   product.add(sololitLayer, stickerLayer);
 
   let transition = null;
+  let customFitZoom = null;
   let currentView = 'home';
   let rotating = false;
   let separated = false;
@@ -492,17 +505,50 @@ function bootViewer(rendererInstance) {
     studioGround.contact.scale.z = appliedToMacBook ? PRODUCT.height / 1.5 * 0.9 : 1;
   }
 
+  function stageCardOffsetX() {
+    const card = document.getElementById('control-card');
+    if (!card || getComputedStyle(card).position !== 'absolute') return 0;
+    const cardRect = card.getBoundingClientRect();
+    if (!cardRect.width) return 0;
+    const stageRect = stage.getBoundingClientRect();
+    return Math.max(0, (stageRect.right - cardRect.left + 40) / 2);
+  }
+
+  function updateStageProjection(width, height) {
+    camera.aspect = width / height;
+    if (stageOffsetX > 0.05) camera.setViewOffset(width, height, stageOffsetX, 0, width, height);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+  }
+
+  function applyStageSize(width, height, immediateOffset = false) {
+    const sizeChanged = width !== lastStageWidth || height !== lastStageHeight;
+    lastStageWidth = width;
+    lastStageHeight = height;
+    stageOffsetTarget = stageCardOffsetX();
+    if (immediateOffset || reducedMotion || captureMode) {
+      stageOffsetX = stageOffsetTarget;
+      stageOffsetAnimating = false;
+    } else if (Math.abs(stageOffsetTarget - stageOffsetX) >= 0.1) {
+      stageOffsetAnimating = true;
+    }
+    updateStageProjection(width, height);
+    if (sizeChanged) renderer.setSize(width, height);
+  }
+
   function viewDistance(view) {
     const verticalFov = THREE.MathUtils.degToRad(camera.fov);
-    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
+    const availableWidth = Math.max(1, stage.clientWidth - stageOffsetX * 2);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * (availableWidth / Math.max(1, stage.clientHeight)));
     const spread = separated && !appliedToMacBook ? 1 : 0;
     const width = view.width + spread * 1.45;
     const height = view.height + spread * 0.9;
     const verticalDistance = height / (2 * Math.tan(verticalFov / 2));
     const horizontalDistance = width / (2 * Math.tan(horizontalFov / 2));
-    const responsiveMargin = stage.clientWidth < 560 ? (view.mobileMargin ?? 1.35) : view.margin;
+    const responsiveMargin = availableWidth < 560 ? (view.mobileMargin ?? 1.35) : view.margin;
     const distance = Math.max(verticalDistance, horizontalDistance) * responsiveMargin;
-    return appliedToMacBook && view === VIEWS.home ? distance * 1.3 : distance;
+    const expandedScale = viewerRoot.classList.contains('is-stage-expanded') ? 1 / 1.3 : 1;
+    return (appliedToMacBook && view === VIEWS.home ? distance * 1.3 : distance) * expandedScale;
   }
 
   function positionForView(name) {
@@ -925,6 +971,7 @@ function bootViewer(rendererInstance) {
 
   function zoom(factor) {
     transition = null;
+    customFitZoom = null;
     const offset = camera.position.clone().sub(controls.target);
     const distance = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
     const end = offset.normalize().multiplyScalar(distance).add(controls.target);
@@ -978,6 +1025,40 @@ function bootViewer(rendererInstance) {
       camera.position.lerpVectors(transition.from, transition.to, eased);
       if (transition.targetFrom) controls.target.lerpVectors(transition.targetFrom, transition.targetTo, eased);
       if (raw >= 1) transition = null;
+    }
+
+    if (stageOffsetAnimating) {
+      const alpha = reducedMotion ? 1 : 1 - Math.exp(-dt * 12);
+      stageOffsetX = THREE.MathUtils.lerp(stageOffsetX, stageOffsetTarget, alpha);
+      if (!transition && currentView) {
+        const viewVector = camera.position.clone().sub(controls.target);
+        const currentDistance = viewVector.length();
+        if (currentDistance > 1e-4) {
+          const framingDistance = positionForView(currentView).distanceTo(TARGET);
+          const nextDistance = THREE.MathUtils.lerp(currentDistance, framingDistance, alpha);
+          camera.position.copy(controls.target).addScaledVector(viewVector.normalize(), nextDistance);
+        }
+      }
+      if (Math.abs(stageOffsetTarget - stageOffsetX) < 0.1) {
+        stageOffsetX = stageOffsetTarget;
+        stageOffsetAnimating = false;
+      }
+      updateStageProjection(lastStageWidth, lastStageHeight);
+      sceneDirty = true;
+    }
+
+    if (customFitZoom && !transition) {
+      sceneDirty = true;
+      const raw = Math.min((performance.now() - customFitZoom.start) / customFitZoom.duration, 1);
+      const eased = 1 - Math.pow(1 - raw, 3);
+      const distance = THREE.MathUtils.lerp(customFitZoom.fromDistance, customFitZoom.toDistance, eased);
+      const viewVector = camera.position.clone().sub(controls.target);
+      if (viewVector.lengthSq() > 1e-8) {
+        camera.position.copy(controls.target).addScaledVector(viewVector.normalize(), distance);
+      }
+      if (raw >= 1) customFitZoom = null;
+    } else if (transition) {
+      customFitZoom = null;
     }
 
     controls.update(dt);
@@ -1065,8 +1146,8 @@ function bootViewer(rendererInstance) {
       });
     }
 
-    alcantaraSubstrates = addSheet('0.4 mm Alcantara sticker substrate', PRODUCT.alcantaraDepth, (boardBack + alcantaraBack) / 2, 0x92979d, 0x777d84, 0.93, alcantaraLayer);
-    addSheet('0.15 mm paper layer covering the sticker glue', PRODUCT.paperDepth, (alcantaraBack + paperBack) / 2, 0xe9e7e2, 0xd8d5cf, 0.9, stickerLayer);
+    alcantaraSubstrates = addSheet('0.4 mm Alcantara-imitation fabric layer', PRODUCT.alcantaraDepth, (boardBack + alcantaraBack) / 2, 0x92979d, 0x777d84, 0.93, alcantaraLayer);
+    addSheet('0.14 mm gridded backing paper covering the adhesive', PRODUCT.paperDepth, (alcantaraBack + paperBack) / 2, 0xe9e7e2, 0xd8d5cf, 0.9, stickerLayer);
 
     [frontTexture, linerTexture, alcantaraTexture, sololitInnerTexture].forEach((texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -1867,7 +1948,7 @@ function bootViewer(rendererInstance) {
       -0.1 * PRODUCT.height / (215 * SCENE_UNITS_PER_MM),
       0,
     );
-    layoutStatus.textContent = destination ? 'Applying the original Alcantara…' : 'Returning the original Alcantara…';
+    layoutStatus.textContent = destination ? 'Applying the sticker…' : 'Removing the sticker…';
     product.visible = true;
     product.rotation.set(0, 0, 0);
     sololitLayer.rotation.set(0, 0, 0);
@@ -2565,30 +2646,22 @@ function bootViewer(rendererInstance) {
     if (event.key.toLowerCase() === 's') setStage(separated ? 'assembled' : 'separated').catch(() => {});
   });
 
-  let lastStageWidth = stage.clientWidth;
-  let lastStageHeight = stage.clientHeight;
-
   addEventListener('resize', () => {
-    lastStageWidth = stage.clientWidth;
-    lastStageHeight = stage.clientHeight;
-    if (!lastStageWidth || !lastStageHeight) return;
-    camera.aspect = lastStageWidth / lastStageHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(lastStageWidth, lastStageHeight);
-    if (currentView) goToView(currentView, true);
-    else render();
+    const width = stage.clientWidth;
+    const height = stage.clientHeight;
+    if (!width || !height) return;
+    applyStageSize(width, height);
+    render();
   });
 
   if (typeof ResizeObserver !== 'undefined') {
     const stageResizeObserver = new ResizeObserver(() => {
       const width = stage.clientWidth;
       const height = stage.clientHeight;
-      if (!width || !height || (width === lastStageWidth && height === lastStageHeight)) return;
-      lastStageWidth = width;
-      lastStageHeight = height;
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
+      if (!width || !height) return;
+      const nextOffsetX = stageCardOffsetX();
+      if (width === lastStageWidth && height === lastStageHeight && Math.abs(nextOffsetX - stageOffsetTarget) < 0.1) return;
+      applyStageSize(width, height);
       render();
     });
     stageResizeObserver.observe(stage);
@@ -2707,6 +2780,35 @@ function bootViewer(rendererInstance) {
     },
     setLayout: (key) => setLayout(key),
     setView: (name) => goToView(name, true),
+    refit: () => {
+      const width = stage.clientWidth;
+      const height = stage.clientHeight;
+      if (!width || !height) return;
+      if (width !== lastStageWidth || height !== lastStageHeight || Math.abs(stageCardOffsetX() - stageOffsetTarget) >= 0.1) {
+        applyStageSize(width, height);
+      }
+      const expanded = viewerRoot.classList.contains('is-stage-expanded');
+      if (currentView) {
+        transition = null;
+        camera.position.copy(positionForView(currentView));
+        controls.target.copy(TARGET);
+        controls.update();
+      } else if (expanded !== lastFitExpanded) {
+        transition = null;
+        const fromDistance = camera.position.distanceTo(controls.target);
+        const toDistance = THREE.MathUtils.clamp(fromDistance * (expanded ? 1 / 1.3 : 1.3), controls.minDistance, controls.maxDistance);
+        if (reducedMotion) {
+          customFitZoom = null;
+          const offset = camera.position.clone().sub(controls.target);
+          if (offset.lengthSq() > 1e-8) camera.position.copy(controls.target).addScaledVector(offset.normalize(), toDistance);
+          controls.update();
+        } else {
+          customFitZoom = { fromDistance, toDistance, start: performance.now(), duration: 440 };
+        }
+      }
+      lastFitExpanded = expanded;
+      render();
+    },
     setSeparated: (value = true) => setSeparated(value, true),
     setApplied: (value = true, returnToSeparated = false) => setApplied(value, returnToSeparated),
     setStage: (destination) => setStage(destination),
@@ -2718,6 +2820,13 @@ function bootViewer(rendererInstance) {
       return true;
     },
     setMacbookFinish: (finish) => setMacbookFinish(finish),
+    setAlcantaraColour: (colour) => {
+      if (!ALCANTARA_COLOURS[colour]) return;
+      materialState.alcantaraColor = colour;
+      applyMaterialSettings();
+      syncMaterialControls();
+      window.dispatchEvent(new CustomEvent('alcantara-colour-change', { detail: materialState.alcantaraColor }));
+    },
     getAppliedAlcantaraScreenPoint: (x = -PRODUCT.width * 0.29, y = -PRODUCT.height * 0.26) => {
       const surface = activeAppliedSticker?.userData.surfaceLinks[0]?.[1];
       if (!appliedToMacBook || !surface) return null;
@@ -2860,7 +2969,7 @@ function bootViewer(rendererInstance) {
       stickerCutouts: (boardOutline.stickerPieces ?? [{ holes: boardOutline.adhesiveRegions }])
         .reduce((sum, piece) => sum + piece.holes.length, 0),
       stickerRotation: stickerLayer.rotation.toArray().slice(0, 3),
-      millimetres: { width: boardOutline.width, height: boardOutline.height, sololit: 3, alcantara: 0.4, paper: 0.15, total: 3.55 },
+      millimetres: { width: boardOutline.width, height: boardOutline.height, sololit: 3, alcantara: 0.4, paper: 0.14, total: 3.54 },
       sceneDimensions: { width: PRODUCT.width, height: PRODUCT.height, depth: PRODUCT.totalDepth },
       groundY,
       sololitPosition: sololitLayer.position.toArray(),
@@ -3388,7 +3497,7 @@ function addStudioGround(scene) {
   const groundY = -PRODUCT.height / 2 - 0.02;
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(120, 96).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }),
   );
   ground.name = 'Infinite white studio floor';
   ground.position.y = groundY;

@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { H3Event } from 'h3'
+import { getRequestURL, type H3Event } from 'h3'
 import { z } from 'zod'
 import type { ApiError } from '../../shared/types/api'
 import { getDatabase, transaction } from '../database/client'
@@ -58,7 +58,9 @@ export function assertOrigin(event: H3Event): void {
   const origin = getHeader(event, 'origin')
   const expected = process.env.APP_ORIGIN?.trim()
   if (!expected) throw new ConfigurationError('APP_ORIGIN')
-  if (!origin || origin !== expected) throwHttpError(event, 403, 'origin_mismatch')
+  if (origin === expected) return
+  if (process.env.NODE_ENV !== 'production' && origin && origin === getRequestURL(event).origin) return
+  throwHttpError(event, 403, 'origin_mismatch')
 }
 
 function sessionKey(): string {
@@ -81,7 +83,7 @@ export function trustedRequestIp(event: H3Event): string {
   return candidate.length <= 128 ? candidate : direct
 }
 
-type RateClass = 'admin_login' | 'order_create' | 'order_create_hourly' | 'recovery' | 'recovery_email' | 'general'
+type RateClass = 'admin_login' | 'order_create' | 'order_create_hourly' | 'recovery' | 'recovery_email' | 'order_track' | 'claim_create' | 'general'
 type Limit = { limit: number, windowMs: number }
 const LIMITS: Record<RateClass, Limit> = {
   admin_login: { limit: 10, windowMs: 15 * 60 * 1000 },
@@ -89,6 +91,8 @@ const LIMITS: Record<RateClass, Limit> = {
   order_create_hourly: { limit: 10, windowMs: 60 * 60 * 1000 },
   recovery: { limit: 5, windowMs: 15 * 60 * 1000 },
   recovery_email: { limit: 3, windowMs: 15 * 60 * 1000 },
+  order_track: { limit: 20, windowMs: 15 * 60 * 1000 },
+  claim_create: { limit: 5, windowMs: 15 * 60 * 1000 },
   general: { limit: 120, windowMs: 60 * 1000 },
 }
 

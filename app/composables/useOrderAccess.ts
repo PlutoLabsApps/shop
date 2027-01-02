@@ -1,4 +1,4 @@
-import type { CustomerOrderResponse, Locale, OrderAccessResponse, RecoverOrderResponse } from '../../shared/types/api'
+import type { CustomerOrderResponse, Locale, OrderAccessResponse, RecoverOrderResponse, TrackOrderRequest } from '../../shared/types/api'
 
 function errorCode(caught: unknown, fallback: string): string {
   const candidate = caught as {
@@ -56,6 +56,30 @@ export function useOrderAccess() {
     }
   }
 
+  async function track(input: TrackOrderRequest): Promise<CustomerOrderResponse> {
+    order.value = null
+    error.value = null
+    if (isPreview.value) {
+      error.value = 'preview_unavailable'
+      throw new Error('preview_unavailable')
+    }
+    pending.value = true
+    try {
+      const response = await $fetch<CustomerOrderResponse>('/api/public/orders/track', {
+        method: 'POST',
+        body: input,
+      })
+      order.value = response
+      return response
+    } catch (caught) {
+      const code = errorCode(caught, 'network_error')
+      error.value = code
+      throw new Error(code)
+    } finally {
+      pending.value = false
+    }
+  }
+
   async function recover(input: { orderNumber: string, email: string, locale: Locale }): Promise<{ accepted: true }> {
     if (isPreview.value) throw new Error('preview_unavailable')
     recoveryPending.value = true
@@ -100,6 +124,7 @@ export function useOrderAccess() {
     logoutPending,
     exchange,
     load,
+    track,
     recover,
     logout,
   }

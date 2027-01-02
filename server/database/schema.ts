@@ -107,6 +107,19 @@ export const orders = sqliteTable('orders', {
   index('orders_customer_email_idx').on(table.customerEmail),
 ])
 
+export const warrantyClaims = sqliteTable('warranty_claims', {
+  id,
+  orderNumber: text('order_number').notNull(),
+  email: text('email').notNull(),
+  description: text('description').notNull(),
+  locale: text('locale').notNull(),
+  status: text('status').notNull().default('new'),
+  createdAt,
+}, (table) => [
+  index('warranty_claims_order_number_idx').on(table.orderNumber),
+  index('warranty_claims_status_created_idx').on(table.status, table.createdAt),
+])
+
 export const orderSequences = sqliteTable('order_sequences', {
   year: integer('year').primaryKey(),
   nextNumber: integer('next_number').notNull(),

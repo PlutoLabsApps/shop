@@ -150,6 +150,18 @@ export const recoverOrderRequestSchema = z.object({
   locale: localeSchema,
 }).strict()
 
+export const trackOrderRequestSchema = z.object({
+  orderNumber: z.string().trim().toUpperCase().pipe(orderNumberSchema),
+  email: emailSchema,
+}).strict()
+
+export const createClaimRequestSchema = z.object({
+  orderNumber: z.string().trim().toUpperCase().pipe(orderNumberSchema),
+  email: emailSchema,
+  description: z.string().trim().min(10).max(2000),
+  locale: localeSchema,
+}).strict()
+
 export const catalogQuerySchema = z.object({
   locale: localeSchema.default('cs'),
 }).strict()

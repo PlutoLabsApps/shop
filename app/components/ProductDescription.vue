@@ -1,125 +1,132 @@
 <script setup lang="ts">
 const { locale, t } = useLocale()
+const { selectedModelId } = useShop()
+
+const selectedModelName = computed(() => ({
+  'air-13-m2': 'MacBook Air 13',
+  'air-15-m2': 'MacBook Air 15',
+  'neo-2026': 'MacBook Neo',
+  'pro-14-m1-pro': 'MacBook Pro 14',
+  'pro-16-m1-pro': 'MacBook Pro 16',
+}[selectedModelId.value] || selectedModelId.value))
 
 const content = computed(() => locale.value === 'en' ? {
-  eyebrow: 'Product details',
   title: t('productDescriptionHeading'),
-  placeholderBadge: 'Sample content · Placeholders',
-  lead: 'A premium self-adhesive Alcantara cover that gives your MacBook a distinctive matte touch and protects the lid from everyday scratches. Below is an example layout of the full product story.',
-  highlights: [
-    { value: '0,8 mm', label: 'Ultra-thin profile (placeholder)' },
-    { value: '100 %', label: 'Precision die-cut fit (placeholder)' },
-    { value: '5', label: 'Alcantara colourways (placeholder)' },
-    { value: '5 min', label: 'Easy bubble-free application (placeholder)' },
+  lead: 'Self-adhesive sticker made from alcantara-like microfibre.',
+  detailTitle: 'Fine fibre texture',
+  detailText: 'A soft microfibre surface with a deep matte appearance, resistant to everyday scratches and static electricity.',
+  feelHeading: 'A surface you will enjoy touching',
+  feelParagraphs: [
+    'Regular laptops are made of aluminium — icy cold and hard to the touch, especially when the computer has been sitting in a cooler room. This skin fixes that: the velvety microfibre surface feels soft and pleasant under your palms during long typing sessions or while using the trackpad.',
+    'The fine matte finish feels smooth and comfortable, and it is washable and antistatic. At just 0.4 mm thick, the edge of the skin stays unobtrusive under your wrist.',
+    'When your hands are comfortable, you can focus better on the work itself. The pleasant surface helps reduce fatigue during long sessions, making everyday work on your MacBook smoother and more productive.',
   ],
-  introHeading: 'Tactile luxury, engineered for your MacBook',
-  introParagraphs: [
-    'Placeholder paragraph: Lorem ipsum-inspired product story describing the fine microfibre texture, deep matte colour and soft grip of genuine Alcantara. The material feels warm to the touch and develops a unique character over time.',
-    'Placeholder paragraph: Each sheet is laser-cut to match the exact contours of your MacBook model — including corners, hinge clearance and ventilation gaps — so the result looks factory-fitted.',
+  feelImageAlt: 'Hand gently touching the velvety surface of the palm rest skin',
+  thinHeading: 'Only 0.4 mm thin',
+  thinParagraphs: [
+    'The whole sticker is just 0.4 mm thick and adds only about 0.4 mm to your MacBook surface once applied.',
+    'It keeps the slim, clean profile of the MacBook lid and sits flush along the edges — no bulky silicone case and no added bulk around the corners.',
+    'It does not get in the way of closing the laptop at all — the MacBook lid closes completely normally and sits flush just like it does without the skin.',
   ],
-  introCaption: 'Wide lifestyle shot placeholder — MacBook on a desk with natural light',
-  detailBadge: 'Full-width detail',
-  detailTitle: 'Microfibre texture up close',
-  detailText: 'Full-bleed panoramic image slot (e.g. 2400 × 900 px). Placeholder texture shown.',
-  splitHeading: 'Made to be seen and felt',
-  splitText: 'Placeholder copy for a feature block combining text with a detail photo. Explain the edge finish, colour depth, resistance to fingerprints and how the cover pairs with the original aluminium body.',
-  splitBullets: [
-    'Placeholder benefit: subtle matte sheen that changes with the angle of light.',
-    'Placeholder benefit: residue-free removal when you want a fresh look.',
-    'Placeholder benefit: compatible with most sleeves and cases.',
+  thinImageAlt: 'Close-up of the MacBook lid edge showing the ultra-thin 0.4 mm fabric skin',
+  laserHeading: 'Millimetre-precise CO₂ laser cut',
+  laserParagraphs: [
+    'Each piece is cut on a CO₂ laser. The laser beam cuts the fabric along a digital outline prepared for the exact MacBook model, which makes every cut accurate to the millimetre.',
+    'The resulting sticker has 1:1 dimensions for your laptop — the edges, rounded corners and openings around the keyboard and trackpad fit the surface precisely.',
   ],
-  splitImageCaption: 'Detail image placeholder — edge alignment and surface grain',
-  videoHeading: 'See the application in action',
-  videoText: 'Video placeholder slot (16:9). Here you can embed an MP4/WebM tutorial, a material close-up clip or a brand film.',
-  videoLabel: 'Video placeholder · 00:45',
-  videoNote: 'Example embed: <video controls poster="…"> or a self-hosted mp4',
-  galleryHeading: 'Details & colour examples',
-  gallery: [
-    { src: '/textures/alcantara.webp', alt: 'Alcantara texture placeholder', caption: 'Close-up of Alcantara weave (placeholder)' },
-    { src: '/textures/front.webp', alt: 'MacBook surface placeholder', caption: 'Fit on the lid surface (placeholder)' },
-    { src: '/textures/sololit-inner.webp', alt: 'Material detail placeholder', caption: 'Inner liner and adhesive layer (placeholder)' },
+  laserImageAlt: 'Close-up of a CO₂ laser head cutting self-adhesive fabric',
+  concernsHeading: 'Your concerns, answered',
+  concerns: [
+    { title: 'It won’t peel off', text: 'The two-component adhesive has strong permanent adhesion. Once pressed down properly, the sticker stays firmly in place and the edges do not lift on their own.' },
+    { title: 'It won’t get dirty', text: 'The antistatic surface attracts less dust and everyday dirt can be wiped away easily, so the fabric stays looking fresh.' },
+    { title: 'It cleans easily', text: 'A gentle wipe with a damp microfibre cloth or a soft brush is enough. The surface is washable and keeps its pleasant feel.' },
+    { title: 'Removal leaves no glue residue', text: 'When replacing the sticker, the adhesive can be removed cleanly from the prepared surface without leaving glue behind.' },
+    { title: 'It won’t damage the display', text: 'The soft, thin fabric is applied only to the designated areas and puts no pressure on the screen or causes it damage.' },
+    { title: 'The laptop closes properly', text: 'The whole sticker is only about 0.4 mm thick in total. The lid closes completely normally and sits flush, just like without the skin.' },
   ],
-  stepsHeading: 'Application in four steps',
-  steps: [
-    { title: 'Clean the surface', text: 'Placeholder: wipe the MacBook lid with the included microfibre cloth and degrease it.' },
-    { title: 'Align the cover', text: 'Placeholder: use the Apple logo or hinge edge as an alignment reference without removing the full backing.' },
-    { title: 'Press from centre', text: 'Placeholder: peel gradually and smooth the sheet from the middle outwards to push air out.' },
-    { title: 'Finish the edges', text: 'Placeholder: press along the perimeter for a firm, long-lasting bond.' },
+  guideHeading: 'Installation Guide for the Alcantara Laptop Sticker',
+  guideSteps: [
+    { title: 'Remove the protective backing', text: 'Carefully peel the paper backing away from the underside of the sticker to expose the adhesive.' },
+    { title: 'Apply the sticker to your laptop', text: 'Position the sticker in the designated area, align it carefully, and press it evenly onto the laptop surface.' },
+    { title: 'Remove the wooden board', text: 'Once the sticker has been applied, carefully peel the rigid wooden board away from its surface. The installation is now complete.' },
   ],
   specsHeading: 'Technical specifications',
   specs: [
-    { label: 'Material', value: 'Alcantara® microfibre (placeholder)' },
-    { label: 'Thickness', value: 'approx. 0,8 mm (placeholder)' },
-    { label: 'Weight', value: 'approx. 28 g per sheet (placeholder)' },
-    { label: 'Adhesive', value: 'Removable acrylic adhesive, residue-free (placeholder)' },
-    { label: 'Compatibility', value: 'MacBook Air 13/15, Neo, Pro 14/16 (placeholder)' },
-    { label: 'In the box', value: 'Alcantara cover, microfibre cloth, squeegee, guide (placeholder)' },
+    { label: 'Material', value: '92% terylene (polyester), 8% polyurethane (alcantara-like)' },
+    { label: 'Surface', value: 'Soft microfibre finish, washable and antistatic' },
+    { label: 'Thickness', value: '0.4 mm' },
+    { label: 'Fabric weight', value: '200 g/m²' },
+    { label: 'Adhesive', value: 'Two-component, easy to remove; thickness 30 ± 2 μm' },
+    { label: 'Adhesion', value: '>10 N initial / >18 N permanent (25 mm, 180°)' },
+    { label: 'Backing paper', value: '140 μm thick, with grid' },
+    { label: 'Shrinkage after application', value: '<0.3 mm / 100 cm at 70 °C' },
+    { label: 'Temperature resistance', value: '−40 °C to +80 °C' },
+    { label: 'Chemical safety', value: 'Compliant with REACH regulation (EC) No. 1907/2006' },
+    { label: 'Compatibility', value: selectedModelName.value },
   ],
   subsectionsHeading: 'More information',
   subsections: [
-    { title: 'Care and cleaning (placeholder)', body: 'Placeholder text: clean gently with a damp microfibre cloth or a soft brush. Avoid solvents, alcohol and abrasive cleaners to preserve the soft nap of the material.' },
-    { title: 'Compatibility notes (placeholder)', body: 'Placeholder text: always select your exact MacBook model (A2337, A2681, etc.) before ordering. Dimensions and cut-outs differ between generations.' },
-    { title: 'Shipping & warranty placeholder', body: 'Placeholder text for additional policies, warranty terms or packaging details.' },
+    { title: 'Care and cleaning', body: 'Clean the washable, antistatic surface gently with a damp microfibre cloth or a soft brush. Avoid harsh solvents and abrasive tools that could damage the nap.' },
+    { title: 'Composition and REACH', body: 'The fabric consists of 92% terylene and 8% polyurethane and complies with REACH regulation (EC) No. 1907/2006 for the protection of human health and the environment.' },
   ],
 } : {
-  eyebrow: 'Detaily produktu',
   title: t('productDescriptionHeading'),
-  placeholderBadge: 'Ukázkový obsah · Placeholder',
-  lead: 'Prémiový samolepicí potah z Alcantary, který dodá vašemu MacBooku výrazný matný vzhled a měkký dotek. Níže je ukázková skladba kompletního popisu produktu.',
-  highlights: [
-    { value: '0,8 mm', label: 'Ultra tenký profil (placeholder)' },
-    { value: '100 %', label: 'Přesný laserový výřez (placeholder)' },
-    { value: '5', label: 'Odstínů Alcantary (placeholder)' },
-    { value: '5 min', label: 'Snadná aplikace bez bublin (placeholder)' },
+  lead: 'Samolepka z alcantara-like mikrovlákna, vyřezaná pro váš MacBook.',
+  detailTitle: 'Jemná vláknová struktura',
+  detailText: 'Měkký povrch z mikrovlákna s hlubokým matným odstínem, odolný proti běžnému poškrábání.',
+  feelHeading: 'Povrch, na který je radost sáhnout',
+  feelParagraphs: [
+    'Běžné notebooky jsou z hliníku — na dotek ledové a tvrdé, zvlášť když počítač chvíli leží v chladnější místnosti. Tenhle skin to opravuje: sametově měkká vlákna jsou příjemná pod dlaněmi při dlouhém psaní i při práci s trackpadem.',
+    'Jemný matný povrch působí příjemným dojmem, je omyvatelný a antistatický. Díky tloušťce jen 0,4 mm navíc hrana skinu pod zápěstím vůbec nepřekáží.',
+    'Když se vám pohodlně pracuje s rukama, lépe se soustředíte na samotnou práci. Příjemný povrch pomáhá snižovat únavu při dlouhých sezeních, takže je každodenní práce na MacBooku plynulejší a produktivnější.',
   ],
-  introHeading: 'Luxe do ruky, preciznost k technologii',
-  introParagraphs: [
-    'Placeholder odstavec: Ukázkový text popisující jemnost mikrovláken, hluboký matný odstín a příjemný úchop Alcantary. Materiál působí teple na dotek a postupem času získává osobitý charakter.',
-    'Placeholder odstavec: Každý kus je laserem řezaný přesně na tvar konkrétního modelu MacBooku — včetně zaoblených rohů, prostoru pro pant i větracích otvorů — takže výsledek vypadá jako tovární.',
+  feelImageAlt: 'Ruka jemně dotýkající se sametového povrchu skinu na opěrce dlaní',
+  thinHeading: 'Tenká jen 0,4 mm',
+  thinParagraphs: [
+    'Samolepka je silná pouhých 0,4 mm. Po nalepení tak k povrchu MacBooku přidá jen 0,4 mm.',
+    'Díky tomu si víko MacBooku zachovává svůj štíhlý, čistý profil a samolepka navazuje na okraje — bez objemného pouzdra a bez zbytečného zahuštění v rozích.',
+    'Vůbec nepřekáží ani zavírání notebooku — víko jde zavřít úplně normálně a dosedne přesně jako bez samolepky.',
   ],
-  introCaption: 'Placeholder širokého lifestyle snímku — MacBook na stole v denním světle',
-  detailBadge: 'Detail na celou šířku',
-  detailTitle: 'Struktura mikrovláken zblízka',
-  detailText: 'Prostor pro panoramatický detailní obrázek (např. 2400 × 900 px). Nyní zobrazena ukázková textura.',
-  splitHeading: 'Vyrobeno pro oči i dotek',
-  splitText: 'Placeholder text pro blok kombinující odstavec s detailní fotografií. Zde lze popsat zpracování hran, sytost barvy, odolnost proti otiskům prstů a to, jak potah ladí s originálním hliníkovým tělem.',
-  splitBullets: [
-    'Placeholder výhoda: jemný matný lesk měnící se s úhlem světla.',
-    'Placeholder výhoda: bezezbytkové sundání, kdykoli budete chtít změnu.',
-    'Placeholder výhoda: kompatibilní s většinou obalů a pouzder.',
+  thinImageAlt: 'Detail hrany víka MacBooku s ultra tenkou 0,4 mm samolepkou z látky',
+  laserHeading: 'Na milimetry přesný výřez díky CO₂ laseru',
+  laserParagraphs: [
+    'Jednotlivé díly vystřihujeme na CO₂ laseru. Laserový paprsek řeže látku podle digitálního obrysu připraveného přesně pro daný model MacBooku, takže každý výřez sedí na milimetry.',
+    'Výsledná samolepka má rozměry 1:1 pro váš notebook — okraje, zaoblené rohy i otvory kolem klávesnice a trackpadu přesně navazují na povrch.',
   ],
-  splitImageCaption: 'Placeholder detailní fotografie — přiléhavost hran a kresba povrchu',
-  videoHeading: 'Aplikace v pohybu',
-  videoText: 'Placeholder pro video slot (16:9). Sem lze vložit MP4/WebM návod, klip ukazující materiál zblízka nebo brandové video.',
-  videoLabel: 'Video placeholder · 00:45',
-  videoNote: 'Ukázkové vložení: <video controls poster="…"> nebo vlastní MP4 soubor',
-  galleryHeading: 'Detaily a ukázky odstínů',
-  gallery: [
-    { src: '/textures/alcantara.webp', alt: 'Placeholder textury Alcantary', caption: 'Detail vazby Alcantary (placeholder)' },
-    { src: '/textures/front.webp', alt: 'Placeholder povrchu MacBooku', caption: 'Padnutí na kryt notebooku (placeholder)' },
-    { src: '/textures/sololit-inner.webp', alt: 'Placeholder detailu materiálu', caption: 'Spodní vrstva a lepidlo (placeholder)' },
+  laserImageAlt: 'Detail hlavy CO₂ laseru při řezání samolepicí látky',
+  concernsHeading: 'Vaše obavy? Žádný problém',
+  concerns: [
+    { title: 'Neodlepí se to', text: 'Dvousložkové lepidlo má vysokou trvalou přilnavost. Po řádném přitlačení drží samolepka pevně a okraje se samy neodlepují.' },
+    { title: 'Nezašpiní se to', text: 'Antistatický povrch méně přitahuje prach a běžné nečistoty se dají snadno utřít, takže tkanina vypadá pořád čistě.' },
+    { title: 'Čistí se to dobře', text: 'Stačí lehké přetření navlhčeným hadříkem z mikrovlákna nebo měkkým kartáčkem. Povrch je omyvatelný a zůstává příjemný na dotek.' },
+    { title: 'Odlepení nezanechá lepidlo', text: 'Při výměně samolepky lze lepidlo z připraveného povrchu čistě odstranit, aniž by po něm zůstaly zbytky lepidla.' },
+    { title: 'Nepoškodí to displej', text: 'Tenká, měkká tkanina se nalepuje jen na určené plochy a displej žádným způsobem netlačí ani nepoškozuje.' },
+    { title: 'Notebook se zavře dobře', text: 'Samolepka má dohromady jen zhruba 0,4 mm. Víko jde zavřít úplně normálně a dosedne přesně jako bez samolepky.' },
   ],
-  stepsHeading: 'Aplikace ve čtyřech krocích',
-  steps: [
-    { title: 'Vyčistěte povrch', text: 'Placeholder: kryt MacBooku setřete dodaným hadříkem z mikrovlákna a odmastěte.' },
-    { title: 'Zarovnejte potah', text: 'Placeholder: použijte logo nebo hranu pantu jako vodítko, aniž byste sundali celou ochranou fólii.' },
-    { title: 'Tlačte od středu', text: 'Placeholder: postupně odlepujte a vyhlazujte odprostředka ven, aby se vytlačil vzduch.' },
-    { title: 'Dotažené hrany', text: 'Placeholder: po obvodu ještě chvíli přitiskněte pro pevné a dlouhotrvající spojení.' },
+  guideHeading: 'Návod k instalaci samolepky z Alcantary na notebook',
+  guideSteps: [
+    { title: 'Odstraňte ochrannou vrstvu', text: 'Ze spodní strany samolepky opatrně odstraňte papírovou vrstvu chránící lepicí plochu.' },
+    { title: 'Nalepte samolepku na notebook', text: 'Samolepku umístěte na určené místo, pečlivě ji vyrovnejte a rovnoměrně přitlačte k povrchu notebooku.' },
+    { title: 'Odlepte dřevěnou desku', text: 'Po nalepení samolepky opatrně odlepte pevnou dřevěnou desku od jejího povrchu. Instalace je nyní dokončena.' },
   ],
   specsHeading: 'Technické specifikace',
   specs: [
-    { label: 'Materiál', value: 'Alcantara® mikrovlákno (placeholder)' },
-    { label: 'Tloušťka', value: 'cca 0,8 mm (placeholder)' },
-    { label: 'Hmotnost', value: 'cca 28 g na kus (placeholder)' },
-    { label: 'Lepidlo', value: 'Odnímatelné akrylové lepidlo, bez zbytků (placeholder)' },
-    { label: 'Kompatibilita', value: 'MacBook Air 13/15, Neo, Pro 14/16 (placeholder)' },
-    { label: 'Balení obsahuje', value: 'Alcantara potah, hadřík, stěrku, návod (placeholder)' },
+    { label: 'Materiál', value: '92 % terylén, 8 % polyuretan' },
+    { label: 'Povrch', value: 'Měkký povrch z mikrovlákna, omyvatelný a antistatický' },
+    { label: 'Tloušťka', value: '0,4 mm' },
+    { label: 'Gramáž textilie', value: '200 g/m²' },
+    { label: 'Lepidlo', value: 'Dvousložkové, snadno odstranitelné; tloušťka 30 ± 2 μm' },
+    { label: 'Přilnavost', value: '> 10 N počáteční / > 18 N trvalá (25 mm, 180°)' },
+    { label: 'Podkladový papír', value: '140 μm silný, s rastrací' },
+    { label: 'Smrštění po aplikaci', value: '< 0,3 mm / 100 cm při 70 °C' },
+    { label: 'Teplotní odolnost', value: '−40 °C až +80 °C' },
+    { label: 'Chemická bezpečnost', value: 'V souladu s nařízením REACH (ES) č. 1907/2006' },
+    { label: 'Kompatibilita', value: selectedModelName.value },
   ],
   subsectionsHeading: 'Doplňující informace',
   subsections: [
-    { title: 'Péče a čištění (placeholder)', body: 'Placeholder text: povrch jemně čistěte navlhčeným hadříkem z mikrovlákna nebo měkkým kartáčkem. Vyhněte se rozpouštědlům, alkoholu a abrazivním čističům, aby si materiál zachoval jemnou strukturu.' },
-    { title: 'Poznámky ke kompatibilitě (placeholder)', body: 'Placeholder text: před objednávkou vždy zkontrolujte přesný model MacBooku (např. A2337, A2681). Rozměry a výřezy se mezi generacemi liší.' },
-    { title: 'Doprava a záruka (placeholder)', body: 'Placeholder text pro doplňující informace o balení, dopravě nebo záručních podmínkách.' },
+    { title: 'Péče a čištění', body: 'Omyvatelný a antistatický povrch čistěte jemně navlhčeným hadříkem z mikrovlákna nebo měkkým kartáčkem. Vyhněte se agresivním rozpouštědlům a abrazivním prostředkům, které by mohly poškodit vlákna.' },
+    { title: 'Složení a REACH', body: 'Látka se skládá z 92 % terylenu a 8 % polyuretanu a je v souladu s nařízením REACH (ES) č. 1907/2006, které zajišťuje ochranu zdraví a životního prostředí.' },
   ],
 })
 </script>
@@ -127,36 +134,25 @@ const content = computed(() => locale.value === 'en' ? {
 <template>
   <section class="product-description" aria-labelledby="product-description-heading">
     <div class="product-description-inner">
-      <p class="pd-eyebrow">{{ content.eyebrow }}</p>
       <div class="pd-heading-row">
         <h2 id="product-description-heading" class="product-description-title">{{ content.title }}</h2>
-        <span class="pd-badge">{{ content.placeholderBadge }}</span>
       </div>
       <p class="pd-lead">{{ content.lead }}</p>
 
-      <ul class="pd-highlights" aria-label="Highlights">
-        <li v-for="item in content.highlights" :key="item.label" class="pd-highlight">
-          <strong>{{ item.value }}</strong>
-          <span>{{ item.label }}</span>
-        </li>
-      </ul>
-
-      <div class="pd-intro-grid">
+      <div class="pd-split">
         <div>
-          <h3 class="pd-subtitle">{{ content.introHeading }}</h3>
-          <p v-for="paragraph in content.introParagraphs" :key="paragraph" class="pd-text">{{ paragraph }}</p>
+          <h3 class="pd-subtitle">{{ content.feelHeading }}</h3>
+          <p v-for="paragraph in content.feelParagraphs" :key="paragraph" class="pd-text">{{ paragraph }}</p>
         </div>
         <figure class="pd-figure">
-          <img src="/textures/sololit-laser-height.webp" alt="" loading="lazy" class="pd-img pd-img-intro" />
-          <figcaption>{{ content.introCaption }}</figcaption>
+          <img src="/description-resources/silver-hand-light-touch.JPG" :alt="content.feelImageAlt" loading="lazy" class="pd-img pd-img-tall" />
         </figure>
       </div>
     </div>
 
     <figure class="pd-fullbleed">
-      <img src="/textures/alcantara.webp" alt="" loading="lazy" class="pd-fullbleed-img" />
+      <img src="/description-resources/silver-alcantara-closup.JPG" alt="" loading="lazy" class="pd-fullbleed-img" />
       <figcaption class="pd-fullbleed-overlay">
-        <span class="pd-badge pd-badge-dark">{{ content.detailBadge }}</span>
         <h3>{{ content.detailTitle }}</h3>
         <p>{{ content.detailText }}</p>
       </figcaption>
@@ -164,48 +160,49 @@ const content = computed(() => locale.value === 'en' ? {
 
     <div class="product-description-inner">
       <div class="pd-split">
+        <figure class="pd-figure">
+          <video autoplay loop muted playsinline src="/description-resources/easy-close.MP4" :aria-label="content.thinImageAlt" class="pd-img pd-video-inline"></video>
+        </figure>
         <div>
-          <h3 class="pd-subtitle">{{ content.splitHeading }}</h3>
-          <p class="pd-text">{{ content.splitText }}</p>
-          <ul class="pd-list">
-            <li v-for="bullet in content.splitBullets" :key="bullet">{{ bullet }}</li>
-          </ul>
+          <h3 class="pd-subtitle">{{ content.thinHeading }}</h3>
+          <p v-for="paragraph in content.thinParagraphs" :key="paragraph" class="pd-text">{{ paragraph }}</p>
+        </div>
+      </div>
+
+      <div class="pd-split">
+        <div>
+          <h3 class="pd-subtitle">{{ content.laserHeading }}</h3>
+          <p v-for="paragraph in content.laserParagraphs" :key="paragraph" class="pd-text">{{ paragraph }}</p>
         </div>
         <figure class="pd-figure">
-          <img src="/textures/liner.webp" alt="" loading="lazy" class="pd-img pd-img-tall" />
-          <figcaption>{{ content.splitImageCaption }}</figcaption>
+          <img src="/description-resources/laser-closup-2.JPG" :alt="content.laserImageAlt" loading="lazy" class="pd-img pd-img-tall" />
         </figure>
       </div>
 
       <div class="pd-block">
-        <h3 class="pd-subtitle">{{ content.videoHeading }}</h3>
-        <p class="pd-text">{{ content.videoText }}</p>
-        <div class="pd-video" role="img" :aria-label="content.videoLabel">
-          <img src="/textures/keyboard.webp" alt="" loading="lazy" class="pd-video-poster" />
-          <div class="pd-video-overlay">
-            <span class="pd-play" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+        <ProductGallery />
+      </div>
+
+      <div class="pd-block">
+        <h3 class="pd-subtitle">{{ content.concernsHeading }}</h3>
+        <ul class="pd-concerns">
+          <li v-for="item in content.concerns" :key="item.title" class="pd-concern">
+            <span class="pd-concern-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l2.75 2.75L12.5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </span>
-            <strong>{{ content.videoLabel }}</strong>
-            <small>{{ content.videoNote }}</small>
-          </div>
-        </div>
+            <div>
+              <strong class="pd-concern-title">{{ item.title }}</strong>
+              <p>{{ item.text }}</p>
+            </div>
+          </li>
+        </ul>
       </div>
 
       <div class="pd-block">
-        <h3 class="pd-subtitle">{{ content.galleryHeading }}</h3>
-        <div class="pd-gallery">
-          <figure v-for="item in content.gallery" :key="item.src" class="pd-figure">
-            <img :src="item.src" :alt="item.alt" loading="lazy" class="pd-img pd-img-card" />
-            <figcaption>{{ item.caption }}</figcaption>
-          </figure>
-        </div>
-      </div>
-
-      <div class="pd-block">
-        <h3 class="pd-subtitle">{{ content.stepsHeading }}</h3>
-        <ol class="pd-steps">
-          <li v-for="(step, index) in content.steps" :key="step.title" class="pd-step">
+        <h3 class="pd-subtitle">{{ content.guideHeading }}</h3>
+        <video src="/description-resources/Navod.mp4" :aria-label="content.guideHeading" controls playsinline preload="metadata" class="pd-guide-video"></video>
+        <ol class="pd-guide-steps">
+          <li v-for="(step, index) in content.guideSteps" :key="step.title" class="pd-step">
             <span class="pd-step-number" aria-hidden="true">{{ index + 1 }}</span>
             <h4>{{ step.title }}</h4>
             <p>{{ step.text }}</p>
@@ -240,41 +237,34 @@ const content = computed(() => locale.value === 'en' ? {
 .product-description-inner{width:min(70rem,100%);margin:0 auto;padding:0 var(--space-5)}
 .pd-eyebrow{margin:0 0 var(--space-2);color:var(--muted);font-size:.75rem;letter-spacing:.14em;text-transform:uppercase}
 .pd-heading-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap}
-.product-description-title{margin:0;font-size:clamp(1.75rem,3.5vw,2.5rem);font-weight:300;letter-spacing:-.02em}
-.pd-badge{display:inline-flex;padding:.3rem .65rem;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--muted);font-size:.7rem;letter-spacing:.04em;text-transform:uppercase}
+.product-description-title,.pd-subtitle,.pd-fullbleed-overlay h3,.pd-step h4{font-family:NotoStudio,sans-serif;font-size:clamp(1.75rem,3.5vw,2.5rem);font-weight:300;letter-spacing:-.02em}
+.product-description-title{margin:0}
 .pd-lead{max-width:48rem;margin:var(--space-4) 0 0;color:var(--muted);font-size:1.0625rem;line-height:1.7}
-.pd-highlights{list-style:none;margin:var(--space-6) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4)}
-.pd-highlight{padding:var(--space-4);border:1px solid var(--line);border-radius:14px;background:var(--soft);display:flex;flex-direction:column;gap:.35rem}
-.pd-highlight strong{font-size:1.6rem;font-weight:300;letter-spacing:-.03em}
-.pd-highlight span{font-size:.8125rem;color:var(--muted);line-height:1.4}
-.pd-intro-grid,.pd-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-6);align-items:center;margin-top:var(--space-7)}
-.pd-subtitle{margin:0 0 var(--space-3);font-size:clamp(1.25rem,2.2vw,1.6rem);font-weight:400;letter-spacing:-.015em}
+.pd-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-6);align-items:center;margin-top:var(--space-7)}
+.pd-subtitle{margin:0 0 var(--space-3)}
 .pd-text{margin:0 0 var(--space-4);color:var(--muted);line-height:1.7}
 .pd-figure{margin:0}
-.pd-figure figcaption{margin-top:.6rem;color:var(--muted);font-size:.8rem}
 .pd-img{display:block;width:100%;object-fit:cover;border-radius:16px;background:var(--soft)}
-.pd-img-intro{aspect-ratio:4/3}
 .pd-img-tall{aspect-ratio:4/3}
-.pd-img-card{aspect-ratio:1/1}
+.pd-video-inline{aspect-ratio:16/9;background:#000}
 .pd-fullbleed{position:relative;margin:var(--space-7) 0 0;height:clamp(280px,52vw,560px);overflow:hidden;background:var(--ink)}
 .pd-fullbleed-img{width:100%;height:100%;object-fit:cover;display:block;opacity:.85}
 .pd-fullbleed-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(1.5rem,5vw,4rem);color:#fff;background:linear-gradient(180deg,transparent 35%,oklch(15% .01 80 / .7))}
-.pd-fullbleed-overlay h3{margin:.75rem 0 .4rem;font-size:clamp(1.5rem,3.4vw,2.4rem);font-weight:300}
+.pd-fullbleed-overlay h3{margin:0 0 .4rem}
 .pd-fullbleed-overlay p{margin:0;font-size:.95rem;opacity:.85}
-.pd-badge-dark{background:oklch(100% 0 0 / .14);border-color:oklch(100% 0 0 / .3);color:#fff;align-self:flex-start}
-.pd-list{margin:0;padding-left:1.2rem;color:var(--muted);line-height:1.8}
 .pd-block{margin-top:var(--space-7)}
-.pd-video{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;margin-top:var(--space-4);background:var(--ink)}
-.pd-video-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55}
-.pd-video-overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;text-align:center;color:#fff;padding:var(--space-4);background:oklch(18% .01 80 / .3)}
-.pd-video-overlay small{font-size:.8rem;opacity:.85}
-.pd-play{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:oklch(100% 0 0 / .92);color:var(--ink);margin-bottom:.4rem}
-.pd-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-5);margin-top:var(--space-4)}
-.pd-steps{list-style:none;margin:var(--space-4) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4)}
 .pd-step{padding:var(--space-4);border-top:2px solid var(--ink);background:var(--soft);border-radius:0 0 12px 12px}
 .pd-step-number{display:inline-grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--ink);color:var(--paper);font-size:.85rem;margin-bottom:.75rem}
-.pd-step h4{margin:0 0 .5rem;font-size:1rem;font-weight:500}
+.pd-step h4{margin:0 0 .5rem}
 .pd-step p{margin:0;color:var(--muted);font-size:.875rem;line-height:1.6}
+.pd-guide-video{display:block;width:100%;margin:var(--space-4) 0 0;border-radius:16px;background:#000}
+.pd-guide-steps{list-style:none;margin:var(--space-4) 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4)}
+.pd-concerns{list-style:none;margin:var(--space-5) 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-7)}
+.pd-concern{display:flex;align-items:flex-start;gap:.875rem;padding:var(--space-4) 0;border-top:1px solid var(--line)}
+.pd-concern-icon{flex:none;display:grid;place-items:center;width:1.5rem;height:1.5rem;margin-top:.1rem;border-radius:50%;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.pd-concern-icon svg{width:.875rem;height:.875rem}
+.pd-concern-title{display:block;margin:0 0 .25rem;font-size:1.0625rem;font-weight:500;letter-spacing:-.01em;color:var(--ink)}
+.pd-concern p{margin:0;color:var(--muted);font-size:.9375rem;line-height:1.65}
 .pd-specs-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:var(--space-6);margin-top:var(--space-7);padding-bottom:var(--space-7)}
 .pd-specs{margin:0;border-top:1px solid var(--line)}
 .pd-spec-row{display:grid;grid-template-columns:minmax(7rem,.8fr) minmax(0,1.4fr);gap:var(--space-4);padding:.85rem 0;border-bottom:1px solid var(--line)}
@@ -284,12 +274,11 @@ const content = computed(() => locale.value === 'en' ? {
 .pd-details summary{cursor:pointer;padding:1rem 0;font-weight:500;list-style-position:inside}
 .pd-details p{margin:0 0 1rem;color:var(--muted);font-size:.9rem;line-height:1.65}
 @media(max-width:900px){
-  .pd-highlights,.pd-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .pd-intro-grid,.pd-split,.pd-specs-grid{grid-template-columns:minmax(0,1fr);gap:var(--space-5)}
+  .pd-guide-steps{grid-template-columns:minmax(0,1fr)}
+  .pd-concerns{grid-template-columns:minmax(0,1fr);column-gap:0}
+  .pd-split,.pd-specs-grid{grid-template-columns:minmax(0,1fr);gap:var(--space-5)}
 }
 @media(max-width:560px){
   .product-description-inner{padding:0 var(--space-4)}
-  .pd-gallery{grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
-  .pd-highlights,.pd-steps{grid-template-columns:minmax(0,1fr)}
 }
 </style>

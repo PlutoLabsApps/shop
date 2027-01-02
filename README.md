@@ -63,9 +63,16 @@ node .output/server/index.mjs
 
 ```bash
 docker build -t plutolabs-shop .
-docker run -p 3000:3000 --env-file .env \
+docker run -p 3030:3030 --env-file .env \
+  -e PORT=3030 \
+  -e DATABASE_PATH=/var/lib/plutolabs/database/shop.sqlite \
+  -e STORAGE_PATH=/var/lib/plutolabs/artifacts \
   -v plutolabs-data:/var/lib/plutolabs \
   plutolabs-shop
 ```
 
-The container listens on port `3000`, stores SQLite data and artifacts under `/var/lib/plutolabs`, and exposes a health check at `/api/health`.
+The container listens on port `3030`, stores SQLite data and artifacts under `/var/lib/plutolabs`, runs migrations and initial catalog seeding on startup, and exposes a health check at `/api/health`.
+
+## Deployment to Hetzner
+
+`.github/workflows/deploy-hetzner.yml` builds and pushes the Docker image to GHCR and deploys it over SSH to a Hetzner server on port `3030`, using GitHub Secrets for SSH credentials and the production `.env`. See [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) for the required server setup, secrets, and `.env` values.

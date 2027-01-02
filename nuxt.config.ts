@@ -1,12 +1,16 @@
 import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { LEGAL_VERSIONS } from './shared/content/legalVersions'
 import { BASE_SECURITY_HEADERS, contentSecurityPolicy } from './shared/content/securityHeaders'
+import { listGalleryImages } from './scripts/gallery.mjs'
 
 const PRERENDER_ROUTES = [
   ['/', 'app/pages/index.vue'],
   ['/cart', 'app/pages/cart.vue'],
   ['/terms', 'app/pages/terms.vue'],
   ['/privacy-policy', 'app/pages/privacy-policy.vue'],
+  ['/reklamace', 'app/pages/reklamace.vue'],
+  ['/en/reklamace', 'app/pages/en/reklamace.vue'],
   ['/en', 'app/pages/en/index.vue'],
   ['/en/cart', 'app/pages/en/cart.vue'],
   ['/en/terms', 'app/pages/en/terms.vue'],
@@ -29,18 +33,19 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   experimental: {
     viewTransition: true,
+    prerenderErrorPages: true,
   },
   app: {
     baseURL: '/',
     viewTransition: true,
     head: {
       htmlAttrs: { lang: 'cs', style: 'color-scheme: only light; background-color: #ffffff;' },
-      title: 'Sololit Panel — Interactive 3D',
+      title: 'Samolepka alcantara-like pro MacBook | Sololit',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'theme-color', content: '#ffffff' },
         { name: 'color-scheme', content: 'only light' },
-        { name: 'description', content: 'An interactive 3D MacBook and Alcantara product viewer.' },
+        { name: 'description', content: 'Samolepka alcantara-like pro MacBook — interaktivní 3D konfigurátor.' },
       ],
       link: [{ rel: 'icon', type: 'image/png', href: '/favicon.png' }],
     },
@@ -85,6 +90,7 @@ export default defineNuxtConfig({
       googleClientId: process.env.NUXT_PUBLIC_GOOGLE_CLIENT_ID || '',
       siteUrl: process.env.NUXT_PUBLIC_SITE_URL || '',
       preview: false,
+      galleryImages: listGalleryImages(resolve(process.cwd(), 'public/images')),
       legalVersions: LEGAL_VERSIONS,
       seller: publicSeller,
     },

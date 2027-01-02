@@ -235,8 +235,18 @@ export type CustomerOrderResponse = {
   }>
 }
 
+export type TrackOrderRequest = { orderNumber: string, email: string }
+
 export type RecoverOrderRequest = { orderNumber: string, email: string, locale: Locale }
 export type RecoverOrderResponse = { accepted: true }
+
+export type CreateClaimRequest = {
+  orderNumber: string
+  email: string
+  description: string
+  locale: Locale
+}
+export type CreateClaimResponse = { claimId: string, createdAt: string }
 
 export type HealthResponse = { status: 'ok', version: string, time: string }
 
