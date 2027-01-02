@@ -161,7 +161,7 @@ const content = computed(() => locale.value === 'en' ? {
     <div class="product-description-inner">
       <div class="pd-split">
         <figure class="pd-figure">
-          <video autoplay loop muted playsinline src="/description-resources/easy-close.MP4" :aria-label="content.thinImageAlt" class="pd-img pd-video-inline"></video>
+          <video autoplay loop muted playsinline src="/description-resources/Easy-Close.mp4" :aria-label="content.thinImageAlt" class="pd-img pd-video-inline"></video>
         </figure>
         <div>
           <h3 class="pd-subtitle">{{ content.thinHeading }}</h3>
